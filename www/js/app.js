@@ -107,6 +107,13 @@
     el.settingAiKey = document.getElementById('setting-ai-key');
     el.toggleAiKeyBtn = document.getElementById('toggle-ai-key-btn');
     el.settingAiModel = document.getElementById('setting-ai-model');
+    el.settingAiModelStatus = document.getElementById('setting-ai-model-status');
+    el.refreshAiModelsBtn = document.getElementById('refresh-ai-models-btn');
+    el.settingNotifEnabled = document.getElementById('setting-notif-enabled');
+    el.settingNotifStatus = document.getElementById('setting-notif-status');
+    el.settingNotifBeforeStart = document.getElementById('setting-notif-before-start');
+    el.settingNotifBeforeEnd = document.getElementById('setting-notif-before-end');
+    el.testNotifBtn = document.getElementById('test-notif-btn');
     el.exportAllCsvBtn = document.getElementById('export-all-csv-btn');
     el.exportMealsCsvBtn = document.getElementById('export-meals-csv-btn');
     el.exportFastsCsvBtn = document.getElementById('export-fasts-csv-btn');
@@ -569,51 +576,114 @@
         '<strong>' + escapeHtml(stageInfo.current.label) + '</strong> — ' +
         escapeHtml(stageInfo.current.detail + stageNextText);
 
-    } else if (state.lastFastEndMs && proto.eatHours > 0) {
-      el.body.classList.add('mode-eating');
-      var eatWindowMs = proto.eatHours * 3600000;
-      var eatElapsedMs = Math.max(0, now - state.lastFastEndMs);
-      var eatRemainingMs = eatWindowMs - eatElapsedMs;
-      var eatEndMs = state.lastFastEndMs + eatWindowMs;
+    } else if (state.lastFastEndMs) {
+      var hasSchedule = Boolean(state.schedule && state.schedule.enabled && state.schedule.days && state.schedule.days.length > 0);
+      var scheduledStartMs = hasSchedule
+        ? Storage.getNextScheduledStartMs(state.schedule, state.lastFastEndMs + 1000)
+        : null;
 
-      setRingProgress(eatElapsedMs / eatWindowMs);
+      if (scheduledStartMs) {
+        // Strictly anchor next fast start to the scheduled time; shorten eating window accordingly.
+        el.body.classList.add('mode-eating');
+        var eatWindowMs = Math.max(0, scheduledStartMs - state.lastFastEndMs);
+        var fullWindowMs = proto.eatHours > 0 ? proto.eatHours * 3600000 : eatWindowMs;
+        var eatElapsedMs = Math.max(0, now - state.lastFastEndMs);
+        var eatRemainingMs = scheduledStartMs - now;
+        var shortened = proto.eatHours > 0 && eatWindowMs < fullWindowMs - 60000;
 
-      el.timerStatusText.textContent = eatRemainingMs > 0 ? 'Eating window' : 'Window ended';
-      if (state.settings.timerDisplay === 'elapsed') {
-        el.timerClock.textContent = Storage.formatClockHMS(eatElapsedMs);
-        el.timerSublabel.textContent = 'Since last fast · ' + proto.label;
-      } else if (eatRemainingMs >= 0) {
-        el.timerClock.textContent = Storage.formatClockHMS(eatRemainingMs);
-        el.timerSublabel.textContent = 'Left to eat · ' + proto.label;
+        setRingProgress(eatWindowMs > 0 ? eatElapsedMs / eatWindowMs : 1);
+
+        el.timerStatusText.textContent = eatRemainingMs > 0 ? 'Eating window' : 'Fast due';
+        if (state.settings.timerDisplay === 'elapsed') {
+          el.timerClock.textContent = Storage.formatClockHMS(eatElapsedMs);
+          el.timerSublabel.textContent = 'Since last fast · ' + Storage.formatDurationShort(eatWindowMs) + ' window';
+        } else if (eatRemainingMs >= 0) {
+          el.timerClock.textContent = Storage.formatClockHMS(eatRemainingMs);
+          el.timerSublabel.textContent = shortened
+            ? 'Shortened to ' + Storage.formatDurationShort(eatWindowMs) + ' (scheduled start)'
+            : 'Until scheduled ' + proto.label + ' fast';
+        } else {
+          el.timerClock.textContent = '+' + Storage.formatClockHMS(Math.abs(eatRemainingMs));
+          el.timerSublabel.textContent = 'Scheduled fast time passed';
+        }
+        el.timerStage.textContent = eatRemainingMs > 0 ? 'View stages' : 'View fasting stages';
+
+        var eatSchedLayoutKey = 'eat-sched:' + state.lastFastEndMs + ':' + scheduledStartMs + ':' + (eatRemainingMs > 0 ? 'open' : 'due');
+        if (lastTimerLayoutKey !== eatSchedLayoutKey) {
+          lastTimerLayoutKey = eatSchedLayoutKey;
+          el.metaLeftLabel.textContent = 'Last fast ended';
+          el.metaLeftValue.textContent = Storage.formatDisplayDateTime(state.lastFastEndMs);
+          el.metaRightLabel.textContent = 'Scheduled start';
+          el.metaRightValue.textContent = Storage.formatDisplayDateTime(scheduledStartMs);
+
+          el.primaryTimerBtn.textContent = 'Start Fast';
+
+          el.secondaryTimerActions.innerHTML = '';
+          var logMealSchedBtn = document.createElement('button');
+          logMealSchedBtn.type = 'button';
+          logMealSchedBtn.className = 'btn btn-secondary btn-sm';
+          logMealSchedBtn.textContent = 'Log a meal';
+          logMealSchedBtn.addEventListener('click', function () {
+            selectedMealDate = Storage.toDateKey(Date.now());
+            openMealModal(null);
+          });
+          el.secondaryTimerActions.appendChild(logMealSchedBtn);
+        }
+        el.stageNote.hidden = true;
+      } else if (proto.eatHours > 0) {
+        // Fallback when no auto-start schedule is enabled
+        el.body.classList.add('mode-eating');
+        var stdEatWindowMs = proto.eatHours * 3600000;
+        var stdEatElapsedMs = Math.max(0, now - state.lastFastEndMs);
+        var stdEatRemainingMs = stdEatWindowMs - stdEatElapsedMs;
+        var stdEatEndMs = state.lastFastEndMs + stdEatWindowMs;
+
+        setRingProgress(stdEatElapsedMs / stdEatWindowMs);
+
+        el.timerStatusText.textContent = stdEatRemainingMs > 0 ? 'Eating window' : 'Window ended';
+        if (state.settings.timerDisplay === 'elapsed') {
+          el.timerClock.textContent = Storage.formatClockHMS(stdEatElapsedMs);
+          el.timerSublabel.textContent = 'Since last fast · ' + proto.label;
+        } else if (stdEatRemainingMs >= 0) {
+          el.timerClock.textContent = Storage.formatClockHMS(stdEatRemainingMs);
+          el.timerSublabel.textContent = 'Left to eat · ' + proto.label;
+        } else {
+          el.timerClock.textContent = '+' + Storage.formatClockHMS(Math.abs(stdEatRemainingMs));
+          el.timerSublabel.textContent = 'Ready to start ' + proto.label;
+        }
+        el.timerStage.textContent = stdEatRemainingMs > 0 ? 'View stages' : 'View fasting stages';
+
+        var eatingLayoutKey = 'eat:' + state.lastFastEndMs + ':' + stdEatEndMs + ':' + (stdEatRemainingMs > 0 ? 'open' : 'closed');
+        if (lastTimerLayoutKey !== eatingLayoutKey) {
+          lastTimerLayoutKey = eatingLayoutKey;
+          el.metaLeftLabel.textContent = 'Last fast ended';
+          el.metaLeftValue.textContent = Storage.formatDisplayDateTime(state.lastFastEndMs);
+          el.metaRightLabel.textContent = stdEatRemainingMs > 0 ? 'Typical window end' : 'Window closed';
+          el.metaRightValue.textContent = Storage.formatDisplayDateTime(stdEatEndMs);
+
+          el.primaryTimerBtn.textContent = 'Start Fast';
+
+          el.secondaryTimerActions.innerHTML = '';
+          var logMealQuickBtn = document.createElement('button');
+          logMealQuickBtn.type = 'button';
+          logMealQuickBtn.className = 'btn btn-secondary btn-sm';
+          logMealQuickBtn.textContent = 'Log a meal';
+          logMealQuickBtn.addEventListener('click', function () {
+            selectedMealDate = Storage.toDateKey(Date.now());
+            openMealModal(null);
+          });
+          el.secondaryTimerActions.appendChild(logMealQuickBtn);
+        }
+        el.stageNote.hidden = true;
       } else {
-        el.timerClock.textContent = '+' + Storage.formatClockHMS(Math.abs(eatRemainingMs));
-        el.timerSublabel.textContent = 'Ready to start ' + proto.label;
+        el.body.classList.add('mode-ready');
+        setRingProgress(0);
+        el.timerStatusText.textContent = 'Ready';
+        el.timerClock.textContent = Storage.formatClockHMS(proto.fastHours * 3600000);
+        el.timerSublabel.textContent = proto.label + ' · ' + proto.name;
+        el.timerStage.textContent = 'View fasting stages';
+        el.stageNote.hidden = true;
       }
-      el.timerStage.textContent = eatRemainingMs > 0 ? 'View stages' : 'View fasting stages';
-
-      var eatingLayoutKey = 'eat:' + state.lastFastEndMs + ':' + eatEndMs + ':' + (eatRemainingMs > 0 ? 'open' : 'closed');
-      if (lastTimerLayoutKey !== eatingLayoutKey) {
-        lastTimerLayoutKey = eatingLayoutKey;
-        el.metaLeftLabel.textContent = 'Last fast ended';
-        el.metaLeftValue.textContent = Storage.formatDisplayDateTime(state.lastFastEndMs);
-        el.metaRightLabel.textContent = eatRemainingMs > 0 ? 'Next fast' : 'Window closed';
-        el.metaRightValue.textContent = Storage.formatDisplayDateTime(eatEndMs);
-
-        el.primaryTimerBtn.textContent = 'Start Fast';
-
-        el.secondaryTimerActions.innerHTML = '';
-        var logMealQuickBtn = document.createElement('button');
-        logMealQuickBtn.type = 'button';
-        logMealQuickBtn.className = 'btn btn-secondary btn-sm';
-        logMealQuickBtn.textContent = 'Log a meal';
-        logMealQuickBtn.addEventListener('click', function () {
-          selectedMealDate = Storage.toDateKey(Date.now());
-          openMealModal(null);
-        });
-        el.secondaryTimerActions.appendChild(logMealQuickBtn);
-      }
-
-      el.stageNote.hidden = true;
     } else {
       el.body.classList.add('mode-ready');
       setRingProgress(0);
@@ -736,6 +806,29 @@
         ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>'
         : '';
 
+      var detailsHtml = '';
+      if ((Array.isArray(s.whatsHappening) && s.whatsHappening.length) || s.howYouMayFeel || s.tips) {
+        detailsHtml += '<div class="stage-details">';
+        if (Array.isArray(s.whatsHappening) && s.whatsHappening.length) {
+          detailsHtml +=
+            '<div><div class="stage-detail-block-title">What\'s happening</div>' +
+            '<ul class="stage-detail-list">' +
+            s.whatsHappening.map(function (pt) { return '<li>' + escapeHtml(pt) + '</li>'; }).join('') +
+            '</ul></div>';
+        }
+        if (s.howYouMayFeel) {
+          detailsHtml +=
+            '<div><div class="stage-detail-block-title">How you may feel</div>' +
+            '<p class="stage-detail-text">' + escapeHtml(s.howYouMayFeel) + '</p></div>';
+        }
+        if (s.tips) {
+          detailsHtml +=
+            '<div><div class="stage-detail-block-title">Helpful tip</div>' +
+            '<p class="stage-detail-text">' + escapeHtml(s.tips) + '</p></div>';
+        }
+        detailsHtml += '</div>';
+      }
+
       var item = document.createElement('div');
       item.className = 'stage-item ' + status;
       item.innerHTML =
@@ -748,6 +841,7 @@
         (badgesHtml ? '<div class="stage-badges">' + badgesHtml + '</div>' : '') +
         '<p class="stage-card-desc">' + escapeHtml(s.detail) + '</p>' +
         progressHtml +
+        detailsHtml +
         '</div>';
 
       el.stagesTimeline.appendChild(item);
@@ -788,6 +882,7 @@
       protocolLabel: proto.label
     };
     persist();
+    syncCordovaAlarms();
     lastTimerLayoutKey = '';
     Platform.haptic(15);
     renderProtocols();
@@ -1198,20 +1293,202 @@
     });
   }
 
+  // ---------- Notifications ----------
+  function hasSentNotification(key) {
+    return Boolean(state.notifications && Array.isArray(state.notifications.sentKeys) && state.notifications.sentKeys.indexOf(key) !== -1);
+  }
+
+  function markNotificationSent(key) {
+    if (!state.notifications) state.notifications = Storage.defaultState().notifications;
+    if (!Array.isArray(state.notifications.sentKeys)) state.notifications.sentKeys = [];
+    if (state.notifications.sentKeys.indexOf(key) === -1) {
+      state.notifications.sentKeys.push(key);
+      if (state.notifications.sentKeys.length > 40) {
+        state.notifications.sentKeys = state.notifications.sentKeys.slice(-40);
+      }
+      persist();
+    }
+  }
+
+  function renderNotificationSettings() {
+    var notif = state.notifications || Storage.defaultState().notifications;
+    var perm = Platform.getNotificationPermission();
+    el.settingNotifEnabled.checked = Boolean(notif.enabled);
+    el.settingNotifBeforeStart.value = String(notif.beforeStartMin || 0);
+    el.settingNotifBeforeEnd.value = String(notif.beforeEndMin || 0);
+
+    if (perm === 'unsupported') {
+      el.settingNotifStatus.textContent = 'Notifications not supported in this browser';
+    } else if (perm === 'denied') {
+      el.settingNotifStatus.textContent = 'Blocked — allow notifications in browser/app settings';
+    } else if (perm === 'cordova') {
+      el.settingNotifStatus.textContent = notif.enabled ? 'Native Android reminders active' : 'Off';
+    } else if (notif.enabled && perm === 'granted') {
+      el.settingNotifStatus.textContent = 'Enabled — alerts around start & end';
+    } else {
+      el.settingNotifStatus.textContent = 'Off — tap to enable start & end alerts';
+    }
+  }
+
+  function buildUpcomingAlarms() {
+    var alarms = [];
+    var notif = state.notifications;
+    if (!notif || !notif.enabled) return alarms;
+
+    // Upcoming fast end notifications
+    if (state.activeFast) {
+      var endMs = state.activeFast.startMs + state.activeFast.targetHours * 3600000;
+      if (notif.beforeEndMin > 0) {
+        alarms.push({
+          id: 101,
+          key: 'end-pre:' + state.activeFast.id + ':' + notif.beforeEndMin,
+          atMs: endMs - notif.beforeEndMin * 60000,
+          title: 'Fast ending soon',
+          body: 'Your ' + state.activeFast.protocolLabel + ' fast ends in ' + notif.beforeEndMin + ' minutes.'
+        });
+      }
+      alarms.push({
+        id: 102,
+        key: 'end:' + state.activeFast.id,
+        atMs: endMs,
+        title: 'Fasting goal reached!',
+        body: 'You completed your ' + state.activeFast.protocolLabel + ' fast (' + Protocols.formatHoursCompact(state.activeFast.targetHours) + 'h).'
+      });
+    }
+
+    // Upcoming scheduled fast start notifications
+    if (!state.activeFast && state.schedule && state.schedule.enabled) {
+      var startMs = Storage.getNextScheduledStartMs(state.schedule, Date.now() - 30 * 60000);
+      if (startMs) {
+        var dayKey = Storage.toDateKey(startMs);
+        var proto = Protocols.getProtocol(state.settings.protocolId, state.settings.customFastHours);
+        if (notif.beforeStartMin > 0) {
+          alarms.push({
+            id: 201,
+            key: 'start-pre:' + dayKey + ':' + state.schedule.startTimeHHMM + ':' + notif.beforeStartMin,
+            atMs: startMs - notif.beforeStartMin * 60000,
+            title: 'Fast starting soon',
+            body: 'Your ' + proto.label + ' fast begins at ' + formatTimeDisplay(state.schedule.startTimeHHMM) + ' (in ' + notif.beforeStartMin + ' min).'
+          });
+        }
+        alarms.push({
+          id: 202,
+          key: 'start:' + dayKey + ':' + state.schedule.startTimeHHMM,
+          atMs: startMs,
+          title: 'Time to start your fast',
+          body: 'Your scheduled ' + proto.label + ' fast starts now (' + formatTimeDisplay(state.schedule.startTimeHHMM) + ').'
+        });
+      }
+    }
+    return alarms;
+  }
+
+  function syncCordovaAlarms() {
+    Platform.syncNativeScheduledNotifications(buildUpcomingAlarms());
+  }
+
+  function checkDueNotifications() {
+    var notif = state.notifications;
+    if (!notif || !notif.enabled) return;
+    var now = Date.now();
+    var catchUpMs = 30 * 60000; // avoid firing stale reminders from hours ago
+    var alarms = buildUpcomingAlarms();
+
+    for (var i = 0; i < alarms.length; i++) {
+      var a = alarms[i];
+      if (hasSentNotification(a.key)) continue;
+      if (now >= a.atMs && now - a.atMs <= catchUpMs) {
+        markNotificationSent(a.key);
+        Platform.showNotification(a.title, a.body, a.key);
+      }
+    }
+  }
+
   // ---------- Settings ----------
+  function populateAIModelSelect() {
+    var ai = state.ai || Storage.defaultState().ai;
+    var pInfo = AIScanner.PROVIDERS[ai.provider] || AIScanner.PROVIDERS.gemini;
+    var models = Array.isArray(ai.availableModels) && ai.availableModels.length > 0
+      ? ai.availableModels
+      : [pInfo.defaultModel];
+
+    el.settingAiModel.innerHTML = '';
+    var autoOpt = document.createElement('option');
+    autoOpt.value = 'auto';
+    var bestLabel = ai.resolvedModel || models[0] || pInfo.defaultModel;
+    autoOpt.textContent = 'Auto (best: ' + bestLabel + ')';
+    el.settingAiModel.appendChild(autoOpt);
+
+    var seen = { auto: true };
+    models.forEach(function (id) {
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      var opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = id;
+      el.settingAiModel.appendChild(opt);
+    });
+
+    if (ai.model && ai.model !== 'auto' && !seen[ai.model]) {
+      var customOpt = document.createElement('option');
+      customOpt.value = ai.model;
+      customOpt.textContent = ai.model;
+      el.settingAiModel.appendChild(customOpt);
+    }
+
+    el.settingAiModel.value = ai.model || 'auto';
+  }
+
   function renderAISettings() {
-    var ai = state.ai || { provider: 'gemini', model: 'gemini-2.5-flash', apiKey: '' };
+    var ai = state.ai || Storage.defaultState().ai;
     var pInfo = AIScanner.PROVIDERS[ai.provider] || AIScanner.PROVIDERS.gemini;
     renderSegmentedActive(el.settingAiProvider, pInfo.id);
     el.settingAiKey.value = ai.apiKey || '';
     el.settingAiKey.placeholder = pInfo.keyPlaceholder;
-    el.settingAiModel.value = ai.model || pInfo.defaultModel;
+    populateAIModelSelect();
+
+    var activeModelLabel = (ai.model && ai.model !== 'auto')
+      ? ai.model
+      : (ai.resolvedModel || pInfo.defaultModel);
+    el.settingAiModelStatus.textContent = ai.apiKey
+      ? ('Active: ' + activeModelLabel + (ai.model === 'auto' ? ' (auto-selected)' : ''))
+      : 'Enter your API key to load available models automatically.';
     el.settingAiHint.textContent = pInfo.keyHint + ' Stored only on this device (excluded from JSON backups).';
+  }
+
+  function refreshAIModels(silent) {
+    var ai = state.ai;
+    if (!ai || !ai.apiKey || !ai.apiKey.trim()) {
+      if (!silent) showToast('Enter your API key first');
+      renderAISettings();
+      return Promise.resolve();
+    }
+    el.refreshAiModelsBtn.disabled = true;
+    el.refreshAiModelsBtn.textContent = '…';
+    el.settingAiModelStatus.textContent = 'Checking available models…';
+
+    return AIScanner.fetchAvailableModels(ai.provider, ai.apiKey)
+      .then(function (info) {
+        state.ai.availableModels = info.models || [];
+        state.ai.resolvedModel = info.best || '';
+        persist();
+        renderAISettings();
+        if (!silent) showToast('Best model selected: ' + info.best);
+      })
+      .catch(function (err) {
+        renderAISettings();
+        if (!silent) showToast((err && err.message) || 'Could not fetch models');
+      })
+      .then(function () {
+        el.refreshAiModelsBtn.disabled = false;
+        el.refreshAiModelsBtn.textContent = 'Refresh';
+      });
   }
 
   function renderSettings() {
     renderScheduleStatus();
     renderAISettings();
+    renderNotificationSettings();
     el.settingCustomHours.value = state.settings.customFastHours || 16;
     renderSegmentedActive(el.settingTimerDisplay, state.settings.timerDisplay || 'remaining');
     renderSegmentedActive(el.settingTheme, state.settings.theme || 'system');
@@ -1393,8 +1670,18 @@
     el.scanLoading.hidden = false;
     el.scanAnalyzeActions.hidden = true;
 
-    AIScanner.analyzeMealImage(state.ai, scanState.image, el.scanHintInput.value)
+    AIScanner.analyzeMealImage(state.ai, scanState.image, el.scanHintInput.value, function (info) {
+      state.ai.availableModels = info.models || [];
+      state.ai.resolvedModel = info.best || '';
+      persist();
+      renderAISettings();
+    })
       .then(function (result) {
+        if (result && result.modelUsed) {
+          state.ai.resolvedModel = result.modelUsed;
+          persist();
+          renderAISettings();
+        }
         scanState.result = result;
         scanState.multiplier = 1;
         el.scanLoading.hidden = true;
@@ -1683,25 +1970,92 @@
       btn.addEventListener('click', function () {
         var provider = this.getAttribute('data-value') === 'openai' ? 'openai' : 'gemini';
         state.ai.provider = provider;
-        state.ai.model = AIScanner.PROVIDERS[provider].defaultModel;
+        state.ai.model = 'auto';
+        state.ai.resolvedModel = '';
+        state.ai.availableModels = [];
         persist();
         renderAISettings();
+        if (state.ai.apiKey) refreshAIModels(true);
       });
     });
     el.settingAiKey.addEventListener('change', function () {
       state.ai.apiKey = this.value.trim();
+      state.ai.resolvedModel = '';
+      state.ai.availableModels = [];
       persist();
+      renderAISettings();
+      if (state.ai.apiKey) refreshAIModels(true);
     });
     el.settingAiModel.addEventListener('change', function () {
-      var pInfo = AIScanner.PROVIDERS[state.ai.provider] || AIScanner.PROVIDERS.gemini;
-      state.ai.model = this.value.trim() || pInfo.defaultModel;
-      this.value = state.ai.model;
+      state.ai.model = this.value || 'auto';
       persist();
+      renderAISettings();
+    });
+    el.refreshAiModelsBtn.addEventListener('click', function () {
+      refreshAIModels(false);
     });
     el.toggleAiKeyBtn.addEventListener('click', function () {
       var isHidden = el.settingAiKey.type === 'password';
       el.settingAiKey.type = isHidden ? 'text' : 'password';
       this.textContent = isHidden ? 'Hide' : 'Show';
+    });
+
+    // Notification settings
+    el.settingNotifEnabled.addEventListener('change', function () {
+      var wantsOn = this.checked;
+      if (!wantsOn) {
+        state.notifications.enabled = false;
+        persist();
+        syncCordovaAlarms();
+        renderNotificationSettings();
+        showToast('Fast reminders turned off');
+        return;
+      }
+      Platform.requestNotificationPermission().then(function (perm) {
+        if (perm === 'granted' || perm === 'cordova') {
+          state.notifications.enabled = true;
+          persist();
+          syncCordovaAlarms();
+          renderNotificationSettings();
+          showToast('Fast reminders enabled');
+        } else {
+          state.notifications.enabled = false;
+          el.settingNotifEnabled.checked = false;
+          persist();
+          renderNotificationSettings();
+          showToast(perm === 'unsupported'
+            ? 'Notifications not supported here'
+            : 'Allow notifications in browser settings');
+        }
+      });
+    });
+    el.settingNotifBeforeStart.addEventListener('change', function () {
+      state.notifications.beforeStartMin = Number(this.value) || 0;
+      persist();
+      syncCordovaAlarms();
+    });
+    el.settingNotifBeforeEnd.addEventListener('change', function () {
+      state.notifications.beforeEndMin = Number(this.value) || 0;
+      persist();
+      syncCordovaAlarms();
+    });
+    el.testNotifBtn.addEventListener('click', function () {
+      Platform.requestNotificationPermission().then(function (perm) {
+        if (perm !== 'granted' && perm !== 'cordova') {
+          renderNotificationSettings();
+          showToast(perm === 'unsupported'
+            ? 'Notifications not supported in this browser'
+            : 'Please allow notifications first');
+          return;
+        }
+        Platform.showNotification(
+          'Still — Test alert',
+          'Notifications for fast start and end times are working.',
+          'still-test'
+        ).then(function (ok) {
+          showToast(ok ? 'Test notification sent' : 'Could not show notification');
+        });
+      });
     });
 
     el.exportAllCsvBtn.addEventListener('click', function () { exportCSV('all'); });
@@ -1840,7 +2194,10 @@
       };
       persist();
       closeModal(el.scheduleModal);
+      lastTimerLayoutKey = '';
+      syncCordovaAlarms();
       renderScheduleStatus();
+      renderTimer();
       if (enabled) {
         var nextMs = Storage.getNextScheduledStartMs(state.schedule, Date.now());
         showToast(nextMs ? 'Scheduled for ' + Storage.formatDisplayDateTime(nextMs) : 'Schedule saved');
@@ -1918,6 +2275,7 @@
       }
       state.activeFast.startMs = ms;
       persist();
+      syncCordovaAlarms();
       closeModal(el.fastTimeModal);
       renderTimer();
       showToast('Start time updated');
@@ -1947,6 +2305,8 @@
       state.lastFastEndMs = endMs;
       state.activeFast = null;
       persist();
+      lastTimerLayoutKey = '';
+      syncCordovaAlarms();
       closeModal(el.endFastModal);
       Platform.haptic(25);
       renderProtocols();
@@ -1958,6 +2318,8 @@
     el.discardFastBtn.addEventListener('click', function () {
       state.activeFast = null;
       persist();
+      lastTimerLayoutKey = '';
+      syncCordovaAlarms();
       closeModal(el.endFastModal);
       renderProtocols();
       renderTimer();
@@ -2025,12 +2387,14 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) {
         checkScheduledAutoStart();
+        checkDueNotifications();
         if (activeView === 'timer') renderTimer();
         if (activeView === 'stages') renderStages();
       }
     });
     document.addEventListener('resume', function () {
       checkScheduledAutoStart();
+      checkDueNotifications();
       if (activeView === 'stages') renderStages();
       else renderTimer();
     }, false);
@@ -2040,6 +2404,7 @@
     clearInterval(timerInterval);
     timerInterval = setInterval(function () {
       checkScheduledAutoStart();
+      checkDueNotifications();
       if (activeView === 'timer') renderTimer();
       else if (activeView === 'stages') renderStages();
     }, 1000);
@@ -2050,6 +2415,8 @@
     applyTheme();
     bindEvents();
     checkScheduledAutoStart();
+    checkDueNotifications();
+    syncCordovaAlarms();
     renderProtocols();
     renderTimer();
     renderMeals();

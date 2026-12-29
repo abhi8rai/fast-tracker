@@ -27,8 +27,16 @@
       },
       ai: {
         provider: 'gemini', // 'gemini' | 'openai'
-        model: 'gemini-2.5-flash',
+        model: 'auto',      // 'auto' | specific model ID
+        resolvedModel: '',  // cached best-available model ID
+        availableModels: [],
         apiKey: ''
+      },
+      notifications: {
+        enabled: false,
+        beforeStartMin: 15, // 0, 15, 30, 60 (0 = only at start)
+        beforeEndMin: 0,    // 0, 15, 30, 60 (0 = only at end)
+        sentKeys: []        // recent notification IDs to prevent duplicates
       },
       activeFast: null, // { id, startMs, targetHours, protocolId, protocolLabel }
       lastFastEndMs: null, // for showing current eating window timer
@@ -59,11 +67,33 @@
     var base = defaultState().ai;
     if (!raw || typeof raw !== 'object') return base;
     var provider = raw.provider === 'openai' ? 'openai' : 'gemini';
-    var defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash';
+    var model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : 'auto';
+    var availableModels = Array.isArray(raw.availableModels)
+      ? raw.availableModels.filter(function (m) { return typeof m === 'string' && m.trim(); }).slice(0, 20)
+      : [];
     return {
       provider: provider,
-      model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : defaultModel,
+      model: model,
+      resolvedModel: typeof raw.resolvedModel === 'string' ? raw.resolvedModel.trim() : '',
+      availableModels: availableModels,
       apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : ''
+    };
+  }
+
+  function normalizeNotifications(raw) {
+    var base = defaultState().notifications;
+    if (!raw || typeof raw !== 'object') return base;
+    var validLead = [0, 15, 30, 60];
+    var beforeStart = validLead.indexOf(Number(raw.beforeStartMin)) !== -1 ? Number(raw.beforeStartMin) : base.beforeStartMin;
+    var beforeEnd = validLead.indexOf(Number(raw.beforeEndMin)) !== -1 ? Number(raw.beforeEndMin) : base.beforeEndMin;
+    var sentKeys = Array.isArray(raw.sentKeys)
+      ? raw.sentKeys.filter(function (k) { return typeof k === 'string'; }).slice(-40)
+      : [];
+    return {
+      enabled: Boolean(raw.enabled),
+      beforeStartMin: beforeStart,
+      beforeEndMin: beforeEnd,
+      sentKeys: sentKeys
     };
   }
 
@@ -87,6 +117,7 @@
         settings: Object.assign({}, base.settings, parsed.settings || {}),
         schedule: normalizeSchedule(parsed.schedule),
         ai: normalizeAI(parsed.ai),
+        notifications: normalizeNotifications(parsed.notifications),
         activeFast: parsed.activeFast && typeof parsed.activeFast.startMs === 'number' ? parsed.activeFast : null,
         lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
         fasts: Array.isArray(parsed.fasts) ? parsed.fasts : [],
@@ -321,6 +352,7 @@
       settings: Object.assign({}, base.settings, parsed.settings || {}),
       schedule: normalizeSchedule(parsed.schedule),
       ai: normalizeAI(parsed.ai),
+      notifications: normalizeNotifications(parsed.notifications),
       activeFast: parsed.activeFast && typeof parsed.activeFast.startMs === 'number' ? parsed.activeFast : null,
       lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
       fasts: Array.isArray(parsed.fasts) ? parsed.fasts.filter(function (f) {

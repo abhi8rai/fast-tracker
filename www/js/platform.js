@@ -220,6 +220,128 @@
     }
   }
 
+  function hasCordovaLocalNotifications() {
+    return Boolean(
+      global.cordova &&
+      global.cordova.plugins &&
+      global.cordova.plugins.notification &&
+      global.cordova.plugins.notification.local
+    );
+  }
+
+  function getNotificationPermission() {
+    if (hasCordovaLocalNotifications()) return 'cordova';
+    if (!('Notification' in global)) return 'unsupported';
+    return Notification.permission; // 'default' | 'granted' | 'denied'
+  }
+
+  function requestNotificationPermission() {
+    if (hasCordovaLocalNotifications()) {
+      return new Promise(function (resolve) {
+        try {
+          global.cordova.plugins.notification.local.requestPermission(function (granted) {
+            resolve(granted ? 'granted' : 'denied');
+          });
+        } catch (err) {
+          resolve('granted');
+        }
+      });
+    }
+    if (!('Notification' in global)) return Promise.resolve('unsupported');
+    if (Notification.permission === 'granted') return Promise.resolve('granted');
+    try {
+      var res = Notification.requestPermission();
+      if (res && typeof res.then === 'function') return res;
+      return new Promise(function (resolve) {
+        Notification.requestPermission(resolve);
+      });
+    } catch (err) {
+      return Promise.resolve('denied');
+    }
+  }
+
+  function showNotification(title, body, tag) {
+    if (hasCordovaLocalNotifications()) {
+      try {
+        global.cordova.plugins.notification.local.schedule({
+          id: Math.floor(Math.random() * 100000) + 1000,
+          title: title,
+          text: body,
+          foreground: true
+        });
+        return Promise.resolve(true);
+      } catch (err) {
+        return Promise.resolve(false);
+      }
+    }
+
+    if (!('Notification' in global) || Notification.permission !== 'granted') {
+      return Promise.resolve(false);
+    }
+
+    var options = {
+      body: body,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: tag || 'still-notification',
+      renotify: false
+    };
+
+    if ('serviceWorker' in navigator) {
+      return navigator.serviceWorker.ready
+        .then(function (reg) {
+          if (reg && typeof reg.showNotification === 'function') {
+            return reg.showNotification(title, options).then(function () { return true; });
+          }
+          new Notification(title, options);
+          return true;
+        })
+        .catch(function () {
+          try {
+            new Notification(title, options);
+            return true;
+          } catch (err) {
+            return false;
+          }
+        });
+    }
+
+    try {
+      new Notification(title, options);
+      return Promise.resolve(true);
+    } catch (err) {
+      return Promise.resolve(false);
+    }
+  }
+
+  /**
+   * Schedules OS-level local alarms when running in Cordova Android with
+   * `cordova-plugin-local-notification`. No-op on standard Web/PWA.
+   */
+  function syncNativeScheduledNotifications(items) {
+    if (!hasCordovaLocalNotifications()) return;
+    try {
+      var local = global.cordova.plugins.notification.local;
+      local.cancelAll(function () {
+        if (!Array.isArray(items) || items.length === 0) return;
+        var futureItems = items
+          .filter(function (it) { return it && typeof it.atMs === 'number' && it.atMs > Date.now() + 2000; })
+          .map(function (it, idx) {
+            return {
+              id: it.id || (idx + 1),
+              title: it.title,
+              text: it.body,
+              trigger: { at: new Date(it.atMs) },
+              foreground: true
+            };
+          });
+        if (futureItems.length > 0) local.schedule(futureItems);
+      });
+    } catch (err) {
+      // Ignore plugin differences
+    }
+  }
+
   global.StillPlatform = {
     isCordova: isCordova,
     isStandalonePWA: isStandalonePWA,
@@ -232,6 +354,10 @@
     bindBackButton: bindBackButton,
     setStatusBarTheme: setStatusBarTheme,
     haptic: haptic,
-    exportTextFile: exportTextFile
+    exportTextFile: exportTextFile,
+    getNotificationPermission: getNotificationPermission,
+    requestNotificationPermission: requestNotificationPermission,
+    showNotification: showNotification,
+    syncNativeScheduledNotifications: syncNativeScheduledNotifications
   };
 })(window);

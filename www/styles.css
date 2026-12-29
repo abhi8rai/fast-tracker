@@ -1047,9 +1047,52 @@ body.mode-fasting .status-dot {
 
 .stage-card-desc {
   margin: 6px 0 0;
-  font-size: 0.84rem;
+  font-size: 0.86rem;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.stage-details {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-detail-block-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+  margin-bottom: 3px;
+}
+
+.stage-detail-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.81rem;
   color: var(--text-muted);
   line-height: 1.45;
+}
+
+.stage-detail-list li + li {
+  margin-top: 3px;
+}
+
+.stage-detail-text {
+  margin: 0;
+  font-size: 0.81rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.setting-select {
+  width: 138px;
+  text-align: left;
+  cursor: pointer;
 }
 
 .stage-progress-wrap {

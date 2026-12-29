@@ -355,12 +355,66 @@
               <button type="button" class="btn btn-outline btn-sm" id="toggle-ai-key-btn">Show</button>
             </div>
           </div>
+          <div class="setting-row-stack">
+            <div class="setting-label">Model</div>
+            <div class="setting-desc" id="setting-ai-model-status">Auto-selects the best available vision model for your key.</div>
+            <div class="api-key-row">
+              <div class="select-wrap">
+                <select id="setting-ai-model" class="form-input form-select"></select>
+                <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="refresh-ai-models-btn">Refresh</button>
+            </div>
+          </div>
+        </div>
+
+        <h2 class="settings-group-title">Notifications</h2>
+        <div class="settings-group">
           <div class="setting-row">
             <div>
-              <div class="setting-label">Model</div>
-              <div class="setting-desc">Vision-capable model ID</div>
+              <div class="setting-label">Fast reminders</div>
+              <div class="setting-desc" id="setting-notif-status">Alerts around fast start &amp; end times</div>
             </div>
-            <input type="text" id="setting-ai-model" class="setting-input setting-input-wide" value="gemini-2.5-flash" spellcheck="false">
+            <label class="switch">
+              <input type="checkbox" id="setting-notif-enabled">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Before fast start</div>
+              <div class="setting-desc">Based on your auto-start schedule</div>
+            </div>
+            <select id="setting-notif-before-start" class="setting-input setting-select">
+              <option value="0">At start only</option>
+              <option value="15">15 min before</option>
+              <option value="30">30 min before</option>
+              <option value="60">60 min before</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Before fast end</div>
+              <div class="setting-desc">Alert before your goal is reached</div>
+            </div>
+            <select id="setting-notif-before-end" class="setting-input setting-select">
+              <option value="0">At goal only</option>
+              <option value="15">15 min before</option>
+              <option value="30">30 min before</option>
+              <option value="60">60 min before</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Test notification</div>
+              <div class="setting-desc">Check alerts on this device</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="test-notif-btn">Send test</button>
+          </div>
+          <div class="setting-row-stack">
+            <p class="form-note">Browser PWAs deliver alerts while the app is open or resumed (no push server). For exact closed-app alarms on Android, install <code>cordova-plugin-local-notification</code> when packaging with Cordova.</p>
           </div>
         </div>
 

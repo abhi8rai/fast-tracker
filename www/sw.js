@@ -1,5 +1,5 @@
 /* Still — Offline Service Worker (PWA only; skipped automatically in Cordova/file://) */
-const CACHE_NAME = 'still-pwa-v7';
+const CACHE_NAME = 'still-pwa-v8';
 const APP_ASSETS = [
   './',
   './index.html',
@@ -75,4 +75,44 @@ self.addEventListener('fetch', (event) => {
         });
     })
   );
+});
+
+// Tap notification -> focus app and open the relevant screen (timer, meals, or stages)
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const view = typeof data.view === 'string' ? data.view : 'timer';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.postMessage({ type: 'navigate', view });
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('./index.html#' + encodeURIComponent(view));
+      }
+    })
+  );
+});
+
+// Ready for future server-side Web Push payloads (e.g. Netlify Functions + VAPID)
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (err) {
+    payload = { body: event.data ? event.data.text() : '' };
+  }
+  const title = payload.title || 'Still';
+  const options = {
+    body: payload.body || 'Fasting reminder',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: payload.tag || 'still-push',
+    data: { view: payload.view || 'timer' }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
 });

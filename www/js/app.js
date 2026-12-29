@@ -112,6 +112,11 @@
     el.refreshAiModelsBtn = document.getElementById('refresh-ai-models-btn');
     el.settingNotifEnabled = document.getElementById('setting-notif-enabled');
     el.settingNotifStatus = document.getElementById('setting-notif-status');
+    el.settingNotifFastStart = document.getElementById('setting-notif-fast-start');
+    el.settingNotifFastEnd = document.getElementById('setting-notif-fast-end');
+    el.settingNotifStages = document.getElementById('setting-notif-stages');
+    el.settingNotifMeals = document.getElementById('setting-notif-meals');
+    el.settingNotifMealTime = document.getElementById('setting-notif-meal-time');
     el.settingNotifBeforeStart = document.getElementById('setting-notif-before-start');
     el.settingNotifBeforeEnd = document.getElementById('setting-notif-before-end');
     el.testNotifBtn = document.getElementById('test-notif-btn');
@@ -426,10 +431,19 @@
     state.schedule.lastTriggeredDateKey = due.dateKey;
     persist();
     lastTimerLayoutKey = '';
+    syncCordovaAlarms();
     renderProtocols();
     renderTimer();
     renderSettings();
-    showToast('Scheduled ' + proto.label + ' fast started (' + formatTimeDisplay(state.schedule.startTimeHHMM) + ')');
+    var startMsg = 'Scheduled ' + proto.label + ' fast started (' + formatTimeDisplay(state.schedule.startTimeHHMM) + ')';
+    showToast(startMsg);
+    if (state.notifications && state.notifications.enabled && state.notifications.notifyFastStart !== false) {
+      var startNotifKey = 'start:' + due.dateKey + ':' + state.schedule.startTimeHHMM;
+      if (!hasSentNotification(startNotifKey)) {
+        markNotificationSent(startNotifKey);
+        Platform.showNotification('Fast started', startMsg, startNotifKey, 'timer');
+      }
+    }
     return true;
   }
 
@@ -1311,8 +1325,8 @@
     if (!Array.isArray(state.notifications.sentKeys)) state.notifications.sentKeys = [];
     if (state.notifications.sentKeys.indexOf(key) === -1) {
       state.notifications.sentKeys.push(key);
-      if (state.notifications.sentKeys.length > 40) {
-        state.notifications.sentKeys = state.notifications.sentKeys.slice(-40);
+      if (state.notifications.sentKeys.length > 60) {
+        state.notifications.sentKeys = state.notifications.sentKeys.slice(-60);
       }
       persist();
     }
@@ -1322,6 +1336,11 @@
     var notif = state.notifications || Storage.defaultState().notifications;
     var perm = Platform.getNotificationPermission();
     el.settingNotifEnabled.checked = Boolean(notif.enabled);
+    el.settingNotifFastStart.checked = notif.notifyFastStart !== false;
+    el.settingNotifFastEnd.checked = notif.notifyFastEnd !== false;
+    el.settingNotifStages.checked = notif.notifyStages !== false;
+    el.settingNotifMeals.checked = notif.notifyMeals !== false;
+    el.settingNotifMealTime.value = notif.mealReminderTimeHHMM || '13:00';
     el.settingNotifBeforeStart.value = String(notif.beforeStartMin || 0);
     el.settingNotifBeforeEnd.value = String(notif.beforeEndMin || 0);
 
@@ -1332,9 +1351,9 @@
     } else if (perm === 'cordova') {
       el.settingNotifStatus.textContent = notif.enabled ? 'Native Android reminders active' : 'Off';
     } else if (notif.enabled && perm === 'granted') {
-      el.settingNotifStatus.textContent = 'Enabled — alerts around start & end';
+      el.settingNotifStatus.textContent = 'Active — fast start, goals, stages & meals';
     } else {
-      el.settingNotifStatus.textContent = 'Off — tap to enable start & end alerts';
+      el.settingNotifStatus.textContent = 'Off — tap to enable reminders';
     }
   }
 
@@ -1343,29 +1362,49 @@
     var notif = state.notifications;
     if (!notif || !notif.enabled) return alarms;
 
-    // Upcoming fast end notifications
-    if (state.activeFast) {
+    // 1. Upcoming fast end / goal achieved notifications
+    if (state.activeFast && notif.notifyFastEnd !== false) {
       var endMs = state.activeFast.startMs + state.activeFast.targetHours * 3600000;
       if (notif.beforeEndMin > 0) {
         alarms.push({
           id: 101,
           key: 'end-pre:' + state.activeFast.id + ':' + notif.beforeEndMin,
           atMs: endMs - notif.beforeEndMin * 60000,
+          view: 'timer',
           title: 'Fast ending soon',
-          body: 'Your ' + state.activeFast.protocolLabel + ' fast ends in ' + notif.beforeEndMin + ' minutes.'
+          body: 'Your ' + state.activeFast.protocolLabel + ' fast finishes in ' + notif.beforeEndMin + ' minutes.'
         });
       }
       alarms.push({
         id: 102,
         key: 'end:' + state.activeFast.id,
         atMs: endMs,
-        title: 'Fasting goal reached!',
-        body: 'You completed your ' + state.activeFast.protocolLabel + ' fast (' + Protocols.formatHoursCompact(state.activeFast.targetHours) + 'h).'
+        view: 'timer',
+        title: 'Fast time achieved!',
+        body: 'You reached your ' + state.activeFast.protocolLabel + ' goal (' + Protocols.formatHoursCompact(state.activeFast.targetHours) + 'h).'
       });
     }
 
-    // Upcoming scheduled fast start notifications
-    if (!state.activeFast && state.schedule && state.schedule.enabled) {
+    // 2. Fasting stage milestone notifications (12h, 16h, 24h, 36h)
+    if (state.activeFast && notif.notifyStages !== false) {
+      var milestoneHours = [12, 16, 24, 36];
+      var stageList = Protocols.STAGES;
+      for (var sIdx = 0; sIdx < stageList.length; sIdx++) {
+        var st = stageList[sIdx];
+        if (milestoneHours.indexOf(st.startHours) === -1) continue;
+        alarms.push({
+          id: 300 + st.startHours,
+          key: 'stage:' + state.activeFast.id + ':' + st.id,
+          atMs: state.activeFast.startMs + st.startHours * 3600000,
+          view: 'stages',
+          title: st.label + ' stage reached (' + st.startHours + 'h)',
+          body: st.detail
+        });
+      }
+    }
+
+    // 3. Scheduled fast start & eating-window-closing notifications
+    if (!state.activeFast && notif.notifyFastStart !== false && state.schedule && state.schedule.enabled) {
       var startMs = Storage.getNextScheduledStartMs(state.schedule, Date.now() - 30 * 60000);
       if (startMs) {
         var dayKey = Storage.toDateKey(startMs);
@@ -1375,19 +1414,41 @@
             id: 201,
             key: 'start-pre:' + dayKey + ':' + state.schedule.startTimeHHMM + ':' + notif.beforeStartMin,
             atMs: startMs - notif.beforeStartMin * 60000,
-            title: 'Fast starting soon',
-            body: 'Your ' + proto.label + ' fast begins at ' + formatTimeDisplay(state.schedule.startTimeHHMM) + ' (in ' + notif.beforeStartMin + ' min).'
+            view: 'meals',
+            title: 'Fast starting in ' + notif.beforeStartMin + ' min',
+            body: 'Wrap up your eating window and log your last meal before ' + formatTimeDisplay(state.schedule.startTimeHHMM) + '.'
           });
         }
         alarms.push({
           id: 202,
           key: 'start:' + dayKey + ':' + state.schedule.startTimeHHMM,
           atMs: startMs,
+          view: 'timer',
           title: 'Time to start your fast',
-          body: 'Your scheduled ' + proto.label + ' fast starts now (' + formatTimeDisplay(state.schedule.startTimeHHMM) + ').'
+          body: 'Your scheduled ' + proto.label + ' fast begins now (' + formatTimeDisplay(state.schedule.startTimeHHMM) + ').'
         });
       }
     }
+
+    // 4. Daily meal tracking reminder (only when not fasting and no meal logged today)
+    if (!state.activeFast && notif.notifyMeals !== false) {
+      var todayKey = Storage.toDateKey(Date.now());
+      var hasMealToday = state.meals.some(function (m) { return m.dateKey === todayKey; });
+      if (!hasMealToday) {
+        var reminderMs = Storage.dateKeyTimeToMs(todayKey, notif.mealReminderTimeHHMM || '13:00');
+        if (reminderMs) {
+          alarms.push({
+            id: 401,
+            key: 'meal:' + todayKey + ':' + (notif.mealReminderTimeHHMM || '13:00'),
+            atMs: reminderMs,
+            view: 'meals',
+            title: 'Log your meal',
+            body: 'No meals logged yet today — tap to add or scan your meal.'
+          });
+        }
+      }
+    }
+
     return alarms;
   }
 
@@ -1407,7 +1468,7 @@
       if (hasSentNotification(a.key)) continue;
       if (now >= a.atMs && now - a.atMs <= catchUpMs) {
         markNotificationSent(a.key);
-        Platform.showNotification(a.title, a.body, a.key);
+        Platform.showNotification(a.title, a.body, a.key, a.view);
       }
     }
   }
@@ -2037,6 +2098,33 @@
         }
       });
     });
+    el.settingNotifFastStart.addEventListener('change', function () {
+      state.notifications.notifyFastStart = this.checked;
+      persist();
+      syncCordovaAlarms();
+    });
+    el.settingNotifFastEnd.addEventListener('change', function () {
+      state.notifications.notifyFastEnd = this.checked;
+      persist();
+      syncCordovaAlarms();
+    });
+    el.settingNotifStages.addEventListener('change', function () {
+      state.notifications.notifyStages = this.checked;
+      persist();
+      syncCordovaAlarms();
+    });
+    el.settingNotifMeals.addEventListener('change', function () {
+      state.notifications.notifyMeals = this.checked;
+      persist();
+      syncCordovaAlarms();
+    });
+    el.settingNotifMealTime.addEventListener('change', function () {
+      if (this.value) {
+        state.notifications.mealReminderTimeHHMM = this.value;
+        persist();
+        syncCordovaAlarms();
+      }
+    });
     el.settingNotifBeforeStart.addEventListener('change', function () {
       state.notifications.beforeStartMin = Number(this.value) || 0;
       persist();
@@ -2058,8 +2146,9 @@
         }
         Platform.showNotification(
           'Still — Test alert',
-          'Notifications for fast start and end times are working.',
-          'still-test'
+          'Alerts for fast start, goal achieved, stages, and meal tracking are ready.',
+          'still-test',
+          'timer'
         ).then(function (ok) {
           showToast(ok ? 'Test notification sent' : 'Could not show notification');
         });
@@ -2448,6 +2537,24 @@
       }
       return false;
     });
+
+    // Route notification taps from Service Worker to the right view
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', function (event) {
+        var msg = event && event.data;
+        if (msg && msg.type === 'navigate' && msg.view) {
+          if (['timer', 'meals', 'stages', 'history', 'settings'].indexOf(msg.view) !== -1) {
+            switchView(msg.view);
+          }
+        }
+      });
+    }
+
+    // Handle initial hash deep link (e.g. ./index.html#meals from notification tap)
+    var hashView = String(global.location.hash || '').replace(/^#/, '');
+    if (['timer', 'meals', 'stages', 'history', 'settings'].indexOf(hashView) !== -1) {
+      switchView(hashView);
+    }
   }
 
   Platform.onReady(init);

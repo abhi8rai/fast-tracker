@@ -260,13 +260,14 @@
     }
   }
 
-  function showNotification(title, body, tag) {
+  function showNotification(title, body, tag, targetView) {
     if (hasCordovaLocalNotifications()) {
       try {
         global.cordova.plugins.notification.local.schedule({
           id: Math.floor(Math.random() * 100000) + 1000,
           title: title,
           text: body,
+          data: { view: targetView || 'timer' },
           foreground: true
         });
         return Promise.resolve(true);
@@ -284,6 +285,7 @@
       icon: './icons/icon-192.png',
       badge: './icons/icon-192.png',
       tag: tag || 'still-notification',
+      data: { view: targetView || 'timer' },
       renotify: false
     };
 

@@ -34,6 +34,11 @@
       },
       notifications: {
         enabled: false,
+        notifyFastStart: true,
+        notifyFastEnd: true,
+        notifyStages: true,
+        notifyMeals: true,
+        mealReminderTimeHHMM: '13:00',
         beforeStartMin: 15, // 0, 15, 30, 60 (0 = only at start)
         beforeEndMin: 0,    // 0, 15, 30, 60 (0 = only at end)
         sentKeys: []        // recent notification IDs to prevent duplicates
@@ -86,11 +91,19 @@
     var validLead = [0, 15, 30, 60];
     var beforeStart = validLead.indexOf(Number(raw.beforeStartMin)) !== -1 ? Number(raw.beforeStartMin) : base.beforeStartMin;
     var beforeEnd = validLead.indexOf(Number(raw.beforeEndMin)) !== -1 ? Number(raw.beforeEndMin) : base.beforeEndMin;
+    var mealTime = typeof raw.mealReminderTimeHHMM === 'string' && /^\d{2}:\d{2}$/.test(raw.mealReminderTimeHHMM)
+      ? raw.mealReminderTimeHHMM
+      : base.mealReminderTimeHHMM;
     var sentKeys = Array.isArray(raw.sentKeys)
-      ? raw.sentKeys.filter(function (k) { return typeof k === 'string'; }).slice(-40)
+      ? raw.sentKeys.filter(function (k) { return typeof k === 'string'; }).slice(-60)
       : [];
     return {
       enabled: Boolean(raw.enabled),
+      notifyFastStart: raw.notifyFastStart !== false,
+      notifyFastEnd: raw.notifyFastEnd !== false,
+      notifyStages: raw.notifyStages !== false,
+      notifyMeals: raw.notifyMeals !== false,
+      mealReminderTimeHHMM: mealTime,
       beforeStartMin: beforeStart,
       beforeEndMin: beforeEnd,
       sentKeys: sentKeys

@@ -513,7 +513,8 @@
       var elapsedMs = Math.max(0, now - state.activeFast.startMs);
       var remainingMs = targetMs - elapsedMs;
       var endMs = state.activeFast.startMs + targetMs;
-      var pct = Math.min(999, Math.round((elapsedMs / targetMs) * 100));
+      var elapsedPct = Math.min(999, Math.round((elapsedMs / targetMs) * 100));
+      var remainingPct = Math.max(0, 100 - elapsedPct);
       var stageInfo = Protocols.getStageForElapsed(elapsedMs);
 
       setRingProgress(elapsedMs / targetMs);
@@ -521,10 +522,10 @@
       el.timerStatusText.textContent = remainingMs <= 0 ? 'Goal met' : 'Fasting';
       if (state.settings.timerDisplay === 'elapsed') {
         el.timerClock.textContent = Storage.formatClockHMS(elapsedMs);
-        el.timerSublabel.textContent = 'Elapsed · ' + pct + '% of ' + Protocols.formatHoursCompact(state.activeFast.targetHours) + 'h';
+        el.timerSublabel.textContent = 'Elapsed · ' + elapsedPct + '% of ' + Protocols.formatHoursCompact(state.activeFast.targetHours) + 'h';
       } else if (remainingMs >= 0) {
         el.timerClock.textContent = Storage.formatClockHMS(remainingMs);
-        el.timerSublabel.textContent = 'Remaining · ' + pct + '%';
+        el.timerSublabel.textContent = 'Remaining · ' + remainingPct + '%';
       } else {
         el.timerClock.textContent = '+' + Storage.formatClockHMS(Math.abs(remainingMs));
         el.timerSublabel.textContent = 'Past ' + Protocols.formatHoursCompact(state.activeFast.targetHours) + 'h goal';

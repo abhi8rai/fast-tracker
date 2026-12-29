@@ -1,5 +1,5 @@
 /* Still — Offline Service Worker (PWA only; skipped automatically in Cordova/file://) */
-const CACHE_NAME = 'still-pwa-v6';
+const CACHE_NAME = 'still-pwa-v7';
 const APP_ASSETS = [
   './',
   './index.html',

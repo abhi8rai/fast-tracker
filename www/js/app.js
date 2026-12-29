@@ -20,6 +20,7 @@
   var selectedMealDate = Storage.toDateKey(Date.now());
   var timerInterval = null;
   var lastTimerLayoutKey = '';
+  var lastProtocolOptionsKey = '';
   var toastTimer = null;
   var toastActionHandler = null;
   var confirmCallback = null;
@@ -355,7 +356,14 @@
 
   function renderProtocols() {
     var currentId = state.activeFast ? state.activeFast.protocolId : state.settings.protocolId;
-    populateProtocolSelect(el.protocolSelect, currentId);
+    var customHours = Protocols.getProtocol('custom', state.settings.customFastHours).fastHours;
+    var optionsKey = 'custom:' + customHours;
+    if (el.protocolSelect.options.length === 0 || lastProtocolOptionsKey !== optionsKey) {
+      populateProtocolSelect(el.protocolSelect, currentId);
+      lastProtocolOptionsKey = optionsKey;
+    } else if (el.protocolSelect.value !== currentId) {
+      el.protocolSelect.value = currentId;
+    }
     if (el.editCustomBtn) {
       el.editCustomBtn.hidden = currentId !== 'custom';
     }

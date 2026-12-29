@@ -1,6 +1,7 @@
 /* Still — Minimal, ad-free intermittent fasting & meal tracker */
 
 :root {
+  color-scheme: light;
   --bg: #f6f5f1;
   --surface: #ffffff;
   --surface-subtle: #efede6;
@@ -12,9 +13,9 @@
   --fast-accent: #2a6f68;
   --fast-accent-hover: #225c56;
   --fast-soft: #e5f0ee;
-  --eat-accent: #b87324;
-  --eat-accent-hover: #9f621d;
-  --eat-soft: #f8eee1;
+  --eat-accent: #2a6f68;
+  --eat-accent-hover: #225c56;
+  --eat-soft: #e5f0ee;
   --success: #2a6f68;
   --danger: #b8423e;
   --danger-soft: #faeaea;
@@ -38,6 +39,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #111413;
   --surface: #191e1c;
   --surface-subtle: #222826;
@@ -49,9 +51,9 @@
   --fast-accent: #58a99f;
   --fast-accent-hover: #6cbab0;
   --fast-soft: rgba(88, 169, 159, 0.14);
-  --eat-accent: #e09f52;
-  --eat-accent-hover: #eab06a;
-  --eat-soft: rgba(224, 159, 82, 0.15);
+  --eat-accent: #58a99f;
+  --eat-accent-hover: #6cbab0;
+  --eat-soft: rgba(88, 169, 159, 0.14);
   --success: #58a99f;
   --danger: #e26d68;
   --danger-soft: rgba(226, 109, 104, 0.14);
@@ -61,11 +63,11 @@
   --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
-/* State-driven accent color */
+/* Keep eating window on the same cohesive sage/teal palette */
 body.mode-eating {
-  --accent: var(--eat-accent);
-  --accent-hover: var(--eat-accent-hover);
-  --accent-soft: var(--eat-soft);
+  --accent: var(--fast-accent);
+  --accent-hover: var(--fast-accent-hover);
+  --accent-soft: var(--fast-soft);
 }
 
 *,
@@ -284,22 +286,38 @@ textarea:focus-visible {
 .form-select {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
+  display: block;
   width: 100%;
-  padding-right: 38px !important;
+  min-width: 0;
+  padding-right: 38px;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-color: var(--surface);
+  color: var(--text);
 }
 
 .protocol-select {
   height: 44px;
   padding: 0 38px 0 16px;
+  line-height: 1.2;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text);
   font-size: 0.92rem;
   font-weight: 600;
   box-shadow: var(--shadow-sm);
   transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.protocol-select option,
+.form-select option,
+.setting-select option {
+  background-color: var(--surface);
+  color: var(--text);
 }
 
 .protocol-select:hover {
@@ -1089,12 +1107,6 @@ body.mode-fasting .status-dot {
   line-height: 1.45;
 }
 
-.setting-select {
-  width: 138px;
-  text-align: left;
-  cursor: pointer;
-}
-
 .stage-progress-wrap {
   margin-top: 10px;
 }
@@ -1703,6 +1715,14 @@ body.mode-fasting .status-dot {
   background: var(--bg);
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.setting-select {
+  width: 142px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+  background-color: var(--bg);
 }
 
 .segmented {

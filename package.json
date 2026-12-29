@@ -1,0 +1,11 @@
+{
+  "name": "still-fasting-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Clean, ad-free PWA for intermittent fasting and daily meal tracking, structured for Apache Cordova Android packaging.",
+  "scripts": {
+    "serve": "python -m http.server 8080 --directory www",
+    "serve:node": "npx --yes serve www -l 8080",
+    "cordova:android": "cordova platform add android && cordova build android"
+  }
+}

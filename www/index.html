@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Clean, ad-free progressive web app for tracking intermittent fasting and daily meals.">
+  <meta name="theme-color" content="#F6F5F1">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Still">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: gap: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://api.openai.com;">
+  <title>Still — Fasting &amp; Meal Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body class="mode-ready">
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#2A6F68"></rect>
+          <circle cx="16" cy="16" r="9" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2.6"></circle>
+          <path d="M16 7 A9 9 0 1 1 8.2 20.5" fill="none" stroke="#F6F5F1" stroke-width="2.6" stroke-linecap="round"></path>
+          <circle cx="16" cy="7" r="1.6" fill="#E09F52"></circle>
+        </svg>
+        <span class="brand-name">Still</span>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="chip-btn" id="quick-export-btn" title="Export data as CSV">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>CSV</span>
+        </button>
+        <button type="button" class="icon-btn" id="theme-toggle-btn" aria-label="Toggle dark mode" title="Toggle theme">
+          <svg id="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- TIMER VIEW -->
+      <section id="view-timer" class="view active" aria-label="Fasting timer">
+        <div class="protocol-bar">
+          <div class="select-wrap">
+            <label for="protocol-select" class="sr-only">Fasting protocol</label>
+            <select id="protocol-select" class="protocol-select" aria-label="Fasting protocol"></select>
+            <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="edit-custom-btn" hidden>Edit</button>
+        </div>
+
+        <div class="timer-card">
+          <div class="ring-wrap">
+            <svg class="progress-ring" viewBox="0 0 280 280" aria-hidden="true">
+              <circle class="ring-track" cx="140" cy="140" r="118"></circle>
+              <circle class="ring-progress" id="ring-progress" cx="140" cy="140" r="118"></circle>
+              <circle class="ring-dot" id="ring-dot" cx="258" cy="140" r="8"></circle>
+            </svg>
+            <div class="ring-center">
+              <button type="button" class="ring-clock-btn" id="ring-center-btn" title="Tap to toggle remaining / elapsed time">
+                <span class="timer-status-badge">
+                  <span class="status-dot"></span>
+                  <span id="timer-status-text">Ready</span>
+                </span>
+                <span class="timer-clock" id="timer-clock">16:00:00</span>
+                <span class="timer-sublabel" id="timer-sublabel">16:8 protocol</span>
+              </button>
+              <button type="button" class="timer-stage-btn" id="timer-stage-btn" title="View all fasting stages">
+                <span id="timer-stage"></span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="timer-meta">
+            <div class="meta-cell">
+              <div class="meta-label" id="meta-left-label">Target</div>
+              <div class="meta-value" id="meta-left-value">16h fast</div>
+            </div>
+            <div class="meta-cell">
+              <div class="meta-label" id="meta-right-label">Window</div>
+              <div class="meta-value" id="meta-right-value">8h eat</div>
+            </div>
+          </div>
+
+          <div class="timer-actions">
+            <button type="button" class="btn btn-primary" id="primary-timer-btn">Start Fast</button>
+            <div class="action-row-secondary" id="secondary-timer-actions"></div>
+          </div>
+        </div>
+
+        <button type="button" class="stage-note stage-note-btn" id="stage-note" hidden title="View all fasting stages">
+          <span class="stage-note-dot"></span>
+          <div id="stage-note-text" class="stage-note-text"></div>
+          <svg class="stage-note-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+
+        <div class="schedule-banner" id="schedule-banner">
+          <div class="schedule-banner-info">
+            <div class="schedule-banner-title">Auto-start schedule</div>
+            <div class="schedule-banner-sub" id="schedule-banner-sub">Off — tap to schedule daily start</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="open-schedule-btn">Schedule</button>
+        </div>
+
+        <div class="quick-stats">
+          <div class="stat-card">
+            <div class="stat-value" id="quick-streak">0</div>
+            <div class="stat-label">Day streak</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="quick-fasts">0</div>
+            <div class="stat-label">Fasts done</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="quick-meals-today">0</div>
+            <div class="stat-label">Meals today</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STAGES VIEW -->
+      <section id="view-stages" class="view" aria-label="Fasting stages">
+        <div class="stages-header">
+          <button type="button" class="icon-btn back-btn" id="stages-back-btn" aria-label="Back to timer" title="Back to timer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <div>
+            <h1 class="view-title">Fasting stages</h1>
+            <p class="view-subtitle" id="stages-subtitle">How your body shifts through a fast</p>
+          </div>
+        </div>
+
+        <div class="stages-summary" id="stages-summary"></div>
+        <div class="stages-timeline" id="stages-timeline"></div>
+
+        <p class="footer-note">Timings are general estimates and vary with meal size, activity, and metabolism.</p>
+      </section>
+
+      <!-- MEALS VIEW -->
+      <section id="view-meals" class="view" aria-label="Daily meal log">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">Meals</h1>
+            <p class="view-subtitle">Simple daily log — calories &amp; protein optional</p>
+          </div>
+        </div>
+
+        <div class="date-bar">
+          <button type="button" class="icon-btn" id="meal-prev-day" aria-label="Previous day">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <button type="button" class="date-bar-label" id="meal-today-btn" title="Jump to today">Today</button>
+          <button type="button" class="icon-btn" id="meal-next-day" aria-label="Next day">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+
+        <div class="summary-grid">
+          <div class="summary-card">
+            <div class="summary-value" id="meal-sum-count">0</div>
+            <div class="summary-label">Meals logged</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-value"><span id="meal-sum-cal">0</span><span class="summary-unit">kcal</span></div>
+            <div class="summary-label" id="meal-cal-label">Calories</div>
+            <div class="summary-bar" id="meal-cal-bar" hidden><div class="summary-bar-fill" id="meal-cal-fill"></div></div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-value"><span id="meal-sum-pro">0</span><span class="summary-unit">g</span></div>
+            <div class="summary-label" id="meal-pro-label">Protein</div>
+            <div class="summary-bar" id="meal-pro-bar" hidden><div class="summary-bar-fill" id="meal-pro-fill"></div></div>
+          </div>
+        </div>
+
+        <div class="meal-action-row">
+          <button type="button" class="btn btn-primary" id="add-meal-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Add meal</span>
+          </button>
+          <button type="button" class="btn btn-outline" id="scan-meal-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+              <circle cx="12" cy="13" r="4"></circle>
+            </svg>
+            <span>Scan meal</span>
+          </button>
+        </div>
+
+        <div class="meal-list" id="meal-list"></div>
+      </section>
+
+      <!-- HISTORY VIEW -->
+      <section id="view-history" class="view" aria-label="Fasting history">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">History</h1>
+            <p class="view-subtitle">Completed fasts &amp; consistency</p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="history-export-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Export CSV</span>
+          </button>
+        </div>
+
+        <div class="quick-stats" style="margin-top:0;margin-bottom:14px;">
+          <div class="stat-card">
+            <div class="stat-value" id="hist-total">0</div>
+            <div class="stat-label">Total fasts</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="hist-avg">0h</div>
+            <div class="stat-label">Avg length</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="hist-longest">0h</div>
+            <div class="stat-label">Longest</div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary fab-inline" id="add-past-fast-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>Log past fast</span>
+        </button>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">Last 7 days</span>
+            <span class="chart-subtitle" id="chart-total-hours">0h total</span>
+          </div>
+          <div class="bar-chart" id="week-chart"></div>
+        </div>
+
+        <div class="history-list" id="history-list"></div>
+      </section>
+
+      <!-- SETTINGS VIEW -->
+      <section id="view-settings" class="view" aria-label="Settings and data">
+        <div class="view-header">
+          <div>
+            <h1 class="view-title">Settings</h1>
+            <p class="view-subtitle">Private, local, and ad-free</p>
+          </div>
+        </div>
+
+        <h2 class="settings-group-title">Fasting</h2>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Auto-start schedule</div>
+              <div class="setting-desc" id="setting-schedule-desc">Off</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="setting-schedule-btn">Configure</button>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Custom fast hours</div>
+              <div class="setting-desc">Used when Custom is selected (1–168h)</div>
+            </div>
+            <input type="number" id="setting-custom-hours" class="setting-input" min="1" max="168" step="0.5" value="16">
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Timer readout</div>
+              <div class="setting-desc">Tap the ring anytime to toggle</div>
+            </div>
+            <div class="segmented" id="setting-timer-display">
+              <button type="button" data-value="remaining">Left</button>
+              <button type="button" data-value="elapsed">Elapsed</button>
+            </div>
+          </div>
+        </div>
+
+        <h2 class="settings-group-title">Appearance</h2>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Theme</div>
+              <div class="setting-desc">Light, dark, or match device</div>
+            </div>
+            <div class="segmented" id="setting-theme">
+              <button type="button" data-value="system">Auto</button>
+              <button type="button" data-value="light">Light</button>
+              <button type="button" data-value="dark">Dark</button>
+            </div>
+          </div>
+        </div>
+
+        <h2 class="settings-group-title">Optional daily targets</h2>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Calories (kcal)</div>
+              <div class="setting-desc">Leave blank to hide progress bar</div>
+            </div>
+            <input type="number" id="setting-cal-goal" class="setting-input" min="0" step="50" placeholder="Optional">
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Protein (g)</div>
+              <div class="setting-desc">Leave blank to hide progress bar</div>
+            </div>
+            <input type="number" id="setting-pro-goal" class="setting-input" min="0" step="5" placeholder="Optional">
+          </div>
+        </div>
+
+        <h2 class="settings-group-title">AI Meal Scanner</h2>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Provider</div>
+              <div class="setting-desc">Direct call from your device</div>
+            </div>
+            <div class="segmented" id="setting-ai-provider">
+              <button type="button" data-value="gemini">Gemini</button>
+              <button type="button" data-value="openai">OpenAI</button>
+            </div>
+          </div>
+          <div class="setting-row-stack">
+            <label for="setting-ai-key" class="setting-label">API key</label>
+            <div class="setting-desc" id="setting-ai-hint">Stored only in this device's localStorage (excluded from backups).</div>
+            <div class="api-key-row">
+              <input type="password" id="setting-ai-key" class="form-input" placeholder="AIza..." autocomplete="off" spellcheck="false">
+              <button type="button" class="btn btn-outline btn-sm" id="toggle-ai-key-btn">Show</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Model</div>
+              <div class="setting-desc">Vision-capable model ID</div>
+            </div>
+            <input type="text" id="setting-ai-model" class="setting-input setting-input-wide" value="gemini-2.5-flash" spellcheck="false">
+          </div>
+        </div>
+
+        <h2 class="settings-group-title">Data &amp; Export</h2>
+        <div class="settings-group">
+          <div class="setting-row-stack">
+            <div class="setting-label">Export to CSV</div>
+            <div class="setting-desc">Stored only in your device's localStorage — export anytime.</div>
+            <div class="export-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="export-all-csv-btn">Export All Data (CSV)</button>
+              <div class="export-row-grid">
+                <button type="button" class="btn btn-outline btn-sm" id="export-meals-csv-btn">Meals CSV</button>
+                <button type="button" class="btn btn-outline btn-sm" id="export-fasts-csv-btn">Fasts CSV</button>
+              </div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">JSON backup</div>
+              <div class="setting-desc">Export or restore full app state</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="export-json-btn">Save</button>
+              <button type="button" class="btn btn-outline btn-sm" id="import-json-btn">Restore</button>
+              <input type="file" id="import-json-input" accept="application/json,.json" hidden>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Clear all data</div>
+              <div class="setting-desc">Removes all fasts, meals, and settings</div>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" id="clear-data-btn">Clear</button>
+          </div>
+        </div>
+
+        <h2 class="settings-group-title">App</h2>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div class="setting-label">Runtime</div>
+            <div class="status-kv" id="info-runtime">Web Browser</div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label">Offline cache</div>
+            <div class="status-kv" id="info-offline">Checking…</div>
+          </div>
+          <div class="setting-row" id="install-pwa-row" hidden>
+            <div>
+              <div class="setting-label">Install app</div>
+              <div class="setting-desc">Add Still to your home screen</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="install-pwa-btn">Install</button>
+          </div>
+        </div>
+
+        <p class="footer-note">Still v1.0 · No ads, no accounts, no tracking. Cordova-ready.<br>Informational only — consult a clinician if you have medical conditions.</p>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Primary navigation">
+      <button type="button" class="nav-item active" data-view="timer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="13" r="8"></circle>
+          <path d="M12 9v4l2.5 2.5"></path>
+          <path d="M9 2h6"></path>
+        </svg>
+        <span>Timer</span>
+      </button>
+      <button type="button" class="nav-item" data-view="meals">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"></path>
+          <path d="M7 2v20"></path>
+          <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path>
+        </svg>
+        <span>Meals</span>
+      </button>
+      <button type="button" class="nav-item" data-view="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="20" x2="18" y2="10"></line>
+          <line x1="12" y1="20" x2="12" y2="4"></line>
+          <line x1="6" y1="20" x2="6" y2="14"></line>
+        </svg>
+        <span>History</span>
+      </button>
+      <button type="button" class="nav-item" data-view="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+        </svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Scan Meal & AI Calorie Analysis Modal -->
+  <div class="modal-backdrop" id="scan-meal-modal" role="dialog" aria-modal="true" aria-labelledby="scan-meal-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="scan-meal-modal-title">Scan meal</h2>
+        <button type="button" class="icon-btn" data-close-modal="scan-meal-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Hidden camera/photo inputs -->
+      <input type="file" id="scan-camera-input" accept="image/*" capture="environment" hidden>
+      <input type="file" id="scan-gallery-input" accept="image/*" hidden>
+
+      <!-- Step 1: Capture / Choose Photo -->
+      <div id="scan-step-capture">
+        <div class="live-cam-wrap" id="live-cam-wrap" hidden>
+          <video id="live-cam-video" class="live-cam-video" playsinline muted autoplay></video>
+          <div class="live-cam-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="live-cam-cancel-btn">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" id="live-cam-shutter-btn">Capture photo</button>
+          </div>
+        </div>
+
+        <div class="scan-picker-box" id="scan-picker-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+          <p class="scan-picker-title">Snap or upload a meal photo</p>
+          <p class="scan-picker-sub">AI estimates calories, protein, and food items. You can review and adjust before saving.</p>
+          <div class="scan-picker-buttons">
+            <button type="button" class="btn btn-primary btn-sm" id="scan-take-photo-btn">Take photo</button>
+            <button type="button" class="btn btn-outline btn-sm" id="scan-choose-photo-btn">Choose image</button>
+          </div>
+          <button type="button" class="link-btn" id="scan-live-cam-btn" hidden>Use live camera viewfinder</button>
+        </div>
+
+        <div class="scan-key-warning" id="scan-key-warning" hidden>
+          <p class="scan-key-warning-title">Connect an AI key for calorie analysis</p>
+          <p class="scan-key-warning-sub">Enter your Google Gemini (or OpenAI) API key — stored only in this device's localStorage.</p>
+          <div class="api-key-row">
+            <input type="password" id="scan-inline-key" class="form-input" placeholder="Paste API key…" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn btn-primary btn-sm" id="scan-save-key-btn">Save</button>
+          </div>
+          <button type="button" class="link-btn" id="scan-open-ai-settings-btn">Provider settings (Gemini / OpenAI)</button>
+        </div>
+      </div>
+
+      <!-- Step 2: Preview & Hint -> Analyze -->
+      <div id="scan-step-preview" hidden>
+        <div class="scan-preview-wrap">
+          <img id="scan-preview-img" class="scan-preview-img" alt="Selected meal photo">
+          <button type="button" class="scan-retake-btn" id="scan-retake-btn">Retake</button>
+        </div>
+        <div class="form-field" style="margin-top:12px;">
+          <label for="scan-hint-input">Optional detail for better accuracy</label>
+          <input type="text" id="scan-hint-input" class="form-input" placeholder="e.g., 2 tbsp olive oil, chicken thigh" maxlength="240">
+        </div>
+        <div class="scan-error" id="scan-error" hidden></div>
+        <div class="scan-loading" id="scan-loading" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Analyzing meal calories &amp; protein…</span>
+        </div>
+        <div class="modal-actions" id="scan-analyze-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="scan-meal-modal">Cancel</button>
+          <button type="button" class="btn btn-primary" id="scan-analyze-btn">Analyze with AI</button>
+        </div>
+      </div>
+
+      <!-- Step 3: Results & Portion Scaling -->
+      <div id="scan-step-result" hidden>
+        <div class="scan-result-header">
+          <div>
+            <div class="scan-result-name" id="scan-result-name"></div>
+            <div class="scan-result-badges">
+              <span class="stage-badge active" id="scan-confidence-badge">Medium confidence</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="scan-reanalyze-btn">Re-scan</button>
+        </div>
+
+        <div class="scan-totals-grid">
+          <div class="summary-card">
+            <div class="summary-value"><span id="scan-total-cal">0</span><span class="summary-unit">kcal</span></div>
+            <div class="summary-label">Est. calories</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-value"><span id="scan-total-pro">0</span><span class="summary-unit">g</span></div>
+            <div class="summary-label">Est. protein</div>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label>Portion adjustment</label>
+          <div class="quick-offset-row" id="scan-portion-row">
+            <button type="button" class="offset-chip" data-mult="0.5">0.5×</button>
+            <button type="button" class="offset-chip" data-mult="0.75">0.75×</button>
+            <button type="button" class="offset-chip active" data-mult="1">1×</button>
+            <button type="button" class="offset-chip" data-mult="1.25">1.25×</button>
+            <button type="button" class="offset-chip" data-mult="1.5">1.5×</button>
+            <button type="button" class="offset-chip" data-mult="2">2×</button>
+          </div>
+        </div>
+
+        <div class="scan-items-list" id="scan-items-list"></div>
+        <p class="form-note" id="scan-result-note" style="margin-top:10px;"></p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="scan-edit-before-save-btn">Edit details</button>
+          <button type="button" class="btn btn-primary" id="scan-save-meal-btn">Save meal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Meal Modal -->
+  <div class="modal-backdrop" id="meal-modal" role="dialog" aria-modal="true" aria-labelledby="meal-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="meal-modal-title">Log meal</h2>
+        <button type="button" class="icon-btn" data-close-modal="meal-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="meal-form">
+        <input type="hidden" id="meal-id">
+        <div class="form-field">
+          <label for="meal-name">Food name *</label>
+          <input type="text" id="meal-name" class="form-input" placeholder="e.g., Eggs &amp; sourdough toast" required maxlength="120" autocomplete="off">
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="meal-calories">Calories (optional)</label>
+            <input type="number" id="meal-calories" class="form-input" placeholder="kcal" min="0" max="20000" step="1" inputmode="numeric">
+          </div>
+          <div class="form-field">
+            <label for="meal-protein">Protein (optional)</label>
+            <input type="number" id="meal-protein" class="form-input" placeholder="grams" min="0" max="1000" step="0.1" inputmode="decimal">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="meal-date">Date</label>
+            <input type="date" id="meal-date" class="form-input" required>
+          </div>
+          <div class="form-field">
+            <label for="meal-time">Time</label>
+            <input type="time" id="meal-time" class="form-input" required>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="meal-notes">Notes (optional)</label>
+          <textarea id="meal-notes" class="form-input" placeholder="How you felt, portion size…" maxlength="300"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="meal-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="meal-save-btn">Save meal</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Start Fast Modal -->
+  <div class="modal-backdrop" id="start-fast-modal" role="dialog" aria-modal="true" aria-labelledby="start-fast-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="start-fast-modal-title">Start fast</h2>
+        <button type="button" class="icon-btn" data-close-modal="start-fast-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="start-fast-form">
+        <div class="form-field">
+          <label for="start-fast-protocol">Fasting protocol</label>
+          <div class="select-wrap">
+            <select id="start-fast-protocol" class="form-input form-select"></select>
+            <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="start-fast-input">Start date &amp; time</label>
+          <input type="datetime-local" id="start-fast-input" class="form-input" required>
+          <div class="quick-offset-row" id="start-offset-row">
+            <button type="button" class="offset-chip" data-offset-min="0">Now</button>
+            <button type="button" class="offset-chip" data-offset-min="-15">-15m</button>
+            <button type="button" class="offset-chip" data-offset-min="-30">-30m</button>
+            <button type="button" class="offset-chip" data-offset-min="-60">-1h</button>
+            <button type="button" class="offset-chip" data-offset-min="-120">-2h</button>
+          </div>
+        </div>
+        <p class="form-hint" id="start-fast-preview"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="start-fast-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Start fast</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Auto-start Schedule Modal -->
+  <div class="modal-backdrop" id="schedule-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="schedule-modal-title">Auto-start schedule</h2>
+        <button type="button" class="icon-btn" data-close-modal="schedule-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="schedule-form">
+        <div class="toggle-row">
+          <div>
+            <div class="setting-label">Enable auto-start</div>
+            <div class="setting-desc">Automatically begin fast at your scheduled time</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="schedule-enabled">
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+        <div class="form-field" style="margin-top:14px;">
+          <label for="schedule-time-input">Daily start time</label>
+          <input type="time" id="schedule-time-input" class="form-input" required>
+        </div>
+        <div class="form-field">
+          <label>Repeat on</label>
+          <div class="day-picker" id="schedule-days">
+            <button type="button" class="day-chip" data-day="0" aria-label="Sunday">S</button>
+            <button type="button" class="day-chip" data-day="1" aria-label="Monday">M</button>
+            <button type="button" class="day-chip" data-day="2" aria-label="Tuesday">T</button>
+            <button type="button" class="day-chip" data-day="3" aria-label="Wednesday">W</button>
+            <button type="button" class="day-chip" data-day="4" aria-label="Thursday">T</button>
+            <button type="button" class="day-chip" data-day="5" aria-label="Friday">F</button>
+            <button type="button" class="day-chip" data-day="6" aria-label="Saturday">S</button>
+          </div>
+        </div>
+        <p class="form-hint" id="schedule-preview"></p>
+        <p class="form-note">Uses your currently selected fasting protocol. Because Still stores everything locally with no server, it starts right on time while open or catches up from the exact scheduled start time the next time you open the app.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="schedule-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save schedule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Log Past Fast Modal -->
+  <div class="modal-backdrop" id="past-fast-modal" role="dialog" aria-modal="true" aria-labelledby="past-fast-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="past-fast-modal-title">Log past fast</h2>
+        <button type="button" class="icon-btn" data-close-modal="past-fast-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="past-fast-form">
+        <input type="hidden" id="past-fast-id">
+        <div class="form-field">
+          <label for="past-fast-protocol">Fasting protocol</label>
+          <div class="select-wrap">
+            <select id="past-fast-protocol" class="form-input form-select"></select>
+            <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="past-fast-start">Started at</label>
+          <input type="datetime-local" id="past-fast-start" class="form-input" required>
+        </div>
+        <div class="form-field">
+          <label for="past-fast-end">Ended at</label>
+          <input type="datetime-local" id="past-fast-end" class="form-input" required>
+        </div>
+        <p class="form-hint" id="past-fast-preview"></p>
+        <div class="form-field">
+          <label for="past-fast-notes">Note (optional)</label>
+          <input type="text" id="past-fast-notes" class="form-input" placeholder="e.g., Forgot to hit start" maxlength="200">
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="past-fast-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="past-fast-save-btn">Save fast</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Fast Start Modal -->
+  <div class="modal-backdrop" id="fast-time-modal" role="dialog" aria-modal="true" aria-labelledby="fast-time-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="fast-time-modal-title">Adjust fast start</h2>
+        <button type="button" class="icon-btn" data-close-modal="fast-time-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="fast-time-form">
+        <div class="form-field">
+          <label for="fast-start-input">Started at</label>
+          <input type="datetime-local" id="fast-start-input" class="form-input" required>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="fast-time-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Update</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- End Fast Modal -->
+  <div class="modal-backdrop" id="end-fast-modal" role="dialog" aria-modal="true" aria-labelledby="end-fast-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="end-fast-modal-title">End fast</h2>
+        <button type="button" class="icon-btn" data-close-modal="end-fast-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="end-fast-form">
+        <p id="end-fast-summary" style="margin:0 0 14px;color:var(--text-muted);font-size:0.92rem;"></p>
+        <div class="form-field">
+          <label for="fast-end-input">Ended at</label>
+          <input type="datetime-local" id="fast-end-input" class="form-input" required>
+        </div>
+        <div class="form-field">
+          <label for="fast-end-notes">Note (optional)</label>
+          <input type="text" id="fast-end-notes" class="form-input" placeholder="e.g., Felt steady and energized" maxlength="200">
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-danger" id="discard-fast-btn">Discard</button>
+          <button type="submit" class="btn btn-primary">Save fast</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Custom Protocol Modal -->
+  <div class="modal-backdrop" id="custom-protocol-modal" role="dialog" aria-modal="true" aria-labelledby="custom-protocol-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="custom-protocol-title">Custom fasting target</h2>
+        <button type="button" class="icon-btn" data-close-modal="custom-protocol-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="custom-protocol-form">
+        <div class="form-field">
+          <label for="custom-hours-input">Fasting duration (hours)</label>
+          <input type="number" id="custom-hours-input" class="form-input" min="1" max="168" step="0.5" required>
+        </div>
+        <p id="custom-hours-preview" style="margin:-6px 0 0;font-size:0.84rem;color:var(--text-muted);"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="custom-protocol-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Apply</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="confirm-modal-title">Confirm</h2>
+        <button type="button" class="icon-btn" data-close-modal="confirm-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <p id="confirm-modal-message" style="margin:0;color:var(--text-muted);font-size:0.94rem;"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close-modal="confirm-modal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirm-modal-ok">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toast-message"></span>
+    <button type="button" class="toast-action" id="toast-action" hidden></button>
+  </div>
+
+  <!--
+    Cordova integration:
+    When packaging with Apache Cordova for Android, uncomment the line below
+    (or enable the prepare note in README.md). Left commented for zero 404s in PWA mode.
+    <script src="cordova.js"></script>
+  -->
+  <script src="./js/protocols.js" defer></script>
+  <script src="./js/storage.js" defer></script>
+  <script src="./js/platform.js" defer></script>
+  <script src="./js/ai-scanner.js" defer></script>
+  <script src="./js/app.js" defer></script>
+</body>
+</html>

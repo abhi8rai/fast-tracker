@@ -1,0 +1,429 @@
+/**
+ * localStorage persistence, date utilities, and RFC 4180 CSV export builders.
+ */
+(function (global) {
+  'use strict';
+
+  var STORAGE_KEY = 'still_fasting_tracker_v1';
+  var SCHEMA_VERSION = 1;
+
+  function defaultState() {
+    return {
+      version: SCHEMA_VERSION,
+      settings: {
+        protocolId: '16:8',
+        customFastHours: 16,
+        timerDisplay: 'remaining', // 'remaining' | 'elapsed'
+        theme: 'system', // 'system' | 'light' | 'dark'
+        calorieGoal: null,
+        proteinGoal: null
+      },
+      schedule: {
+        enabled: false,
+        startTimeHHMM: '20:00',
+        days: [0, 1, 2, 3, 4, 5, 6], // 0=Sun..6=Sat
+        armedAfterMs: null,
+        lastTriggeredDateKey: null
+      },
+      ai: {
+        provider: 'gemini', // 'gemini' | 'openai'
+        model: 'gemini-2.5-flash',
+        apiKey: ''
+      },
+      activeFast: null, // { id, startMs, targetHours, protocolId, protocolLabel }
+      lastFastEndMs: null, // for showing current eating window timer
+      fasts: [], // completed fasts: { id, startMs, endMs, targetHours, protocolId, protocolLabel, goalMet, notes }
+      meals: []  // { id, dateKey, timeHHMM, timestampMs, name, calories, protein, notes }
+    };
+  }
+
+  function normalizeSchedule(raw) {
+    var base = defaultState().schedule;
+    if (!raw || typeof raw !== 'object') return base;
+    var time = typeof raw.startTimeHHMM === 'string' && /^\d{2}:\d{2}$/.test(raw.startTimeHHMM)
+      ? raw.startTimeHHMM
+      : base.startTimeHHMM;
+    var days = Array.isArray(raw.days)
+      ? raw.days.filter(function (d) { return typeof d === 'number' && d >= 0 && d <= 6; })
+      : base.days;
+    return {
+      enabled: Boolean(raw.enabled),
+      startTimeHHMM: time,
+      days: days,
+      armedAfterMs: typeof raw.armedAfterMs === 'number' ? raw.armedAfterMs : null,
+      lastTriggeredDateKey: typeof raw.lastTriggeredDateKey === 'string' ? raw.lastTriggeredDateKey : null
+    };
+  }
+
+  function normalizeAI(raw) {
+    var base = defaultState().ai;
+    if (!raw || typeof raw !== 'object') return base;
+    var provider = raw.provider === 'openai' ? 'openai' : 'gemini';
+    var defaultModel = provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash';
+    return {
+      provider: provider,
+      model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : defaultModel,
+      apiKey: typeof raw.apiKey === 'string' ? raw.apiKey.trim() : ''
+    };
+  }
+
+  function sanitizeForBackup(state) {
+    var copy = JSON.parse(JSON.stringify(state));
+    if (copy.ai) {
+      copy.ai.apiKey = '';
+    }
+    return copy;
+  }
+
+  function loadState() {
+    try {
+      var raw = global.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaultState();
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return defaultState();
+      var base = defaultState();
+      return {
+        version: SCHEMA_VERSION,
+        settings: Object.assign({}, base.settings, parsed.settings || {}),
+        schedule: normalizeSchedule(parsed.schedule),
+        ai: normalizeAI(parsed.ai),
+        activeFast: parsed.activeFast && typeof parsed.activeFast.startMs === 'number' ? parsed.activeFast : null,
+        lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
+        fasts: Array.isArray(parsed.fasts) ? parsed.fasts : [],
+        meals: Array.isArray(parsed.meals) ? parsed.meals : []
+      };
+    } catch (err) {
+      return defaultState();
+    }
+  }
+
+  function saveState(state) {
+    try {
+      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function clearState() {
+    try {
+      global.localStorage.removeItem(STORAGE_KEY);
+    } catch (err) {
+      // Ignore
+    }
+    return defaultState();
+  }
+
+  function generateId(prefix) {
+    return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  // Date helpers using local timezone (important for daily meal logging)
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function toDateKey(dateOrMs) {
+    var d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function parseDateKey(key) {
+    var parts = String(key || '').split('-');
+    if (parts.length !== 3) return new Date();
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0, 0);
+  }
+
+  function shiftDateKey(key, deltaDays) {
+    var d = parseDateKey(key);
+    d.setDate(d.getDate() + deltaDays);
+    return toDateKey(d);
+  }
+
+  function toTimeHHMM(dateOrMs) {
+    var d = dateOrMs instanceof Date ? dateOrMs : new Date(dateOrMs);
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function toLocalDateTimeInput(ms) {
+    var d = new Date(ms);
+    return (
+      d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) +
+      'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+    );
+  }
+
+  function fromLocalDateTimeInput(value) {
+    if (!value) return null;
+    var parsed = new Date(value).getTime();
+    return isFinite(parsed) ? parsed : null;
+  }
+
+  function formatDisplayDateTime(ms) {
+    var d = new Date(ms);
+    var todayKey = toDateKey(Date.now());
+    var key = toDateKey(ms);
+    var timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (key === todayKey) return 'Today, ' + timeStr;
+    if (key === shiftDateKey(todayKey, -1)) return 'Yesterday, ' + timeStr;
+    if (key === shiftDateKey(todayKey, 1)) return 'Tomorrow, ' + timeStr;
+    return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + timeStr;
+  }
+
+  function formatDurationShort(ms) {
+    var totalMinutes = Math.max(0, Math.round(ms / 60000));
+    var h = Math.floor(totalMinutes / 60);
+    var m = totalMinutes % 60;
+    if (h === 0) return m + 'm';
+    if (m === 0) return h + 'h';
+    return h + 'h ' + m + 'm';
+  }
+
+  function formatClockHMS(ms) {
+    var totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    var h = Math.floor(totalSeconds / 3600);
+    var m = Math.floor((totalSeconds % 3600) / 60);
+    var s = totalSeconds % 60;
+    return pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+  }
+
+  // RFC 4180 CSV escaping with UTF-8 BOM for Excel compatibility
+  function csvCell(value) {
+    if (value === null || value === undefined) return '';
+    var str = String(value);
+    if (/[",\r\n]/.test(str)) {
+      return '"' + str.replace(/"/g, '""') + '"';
+    }
+    return str;
+  }
+
+  function buildCSV(headers, rows) {
+    var lines = [headers.map(csvCell).join(',')];
+    for (var i = 0; i < rows.length; i++) {
+      lines.push(rows[i].map(csvCell).join(','));
+    }
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
+  function buildCombinedCSV(state) {
+    var headers = [
+      'record_type',
+      'date',
+      'start_or_time',
+      'end_time',
+      'protocol',
+      'target_hours',
+      'actual_hours',
+      'goal_met',
+      'food_name',
+      'calories_kcal',
+      'protein_g',
+      'notes'
+    ];
+    var rows = [];
+
+    var sortedFasts = state.fasts.slice().sort(function (a, b) {
+      return a.startMs - b.startMs;
+    });
+    for (var i = 0; i < sortedFasts.length; i++) {
+      var f = sortedFasts[i];
+      var actualH = Math.max(0, (f.endMs - f.startMs) / 3600000).toFixed(2);
+      rows.push([
+        'fast',
+        toDateKey(f.startMs),
+        new Date(f.startMs).toISOString(),
+        new Date(f.endMs).toISOString(),
+        f.protocolLabel || f.protocolId || '',
+        f.targetHours != null ? f.targetHours : '',
+        actualH,
+        f.goalMet ? 'yes' : 'no',
+        '',
+        '',
+        '',
+        f.notes || ''
+      ]);
+    }
+
+    var sortedMeals = state.meals.slice().sort(function (a, b) {
+      if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? -1 : 1;
+      return String(a.timeHHMM || '').localeCompare(String(b.timeHHMM || ''));
+    });
+    for (var j = 0; j < sortedMeals.length; j++) {
+      var m = sortedMeals[j];
+      rows.push([
+        'meal',
+        m.dateKey || '',
+        m.timeHHMM || '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        m.name || '',
+        m.calories != null && m.calories !== '' ? m.calories : '',
+        m.protein != null && m.protein !== '' ? m.protein : '',
+        m.notes || ''
+      ]);
+    }
+
+    return buildCSV(headers, rows);
+  }
+
+  function buildMealsCSV(state) {
+    var headers = ['date', 'time', 'food_name', 'calories_kcal', 'protein_g', 'notes'];
+    var sorted = state.meals.slice().sort(function (a, b) {
+      if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? -1 : 1;
+      return String(a.timeHHMM || '').localeCompare(String(b.timeHHMM || ''));
+    });
+    var rows = sorted.map(function (m) {
+      return [
+        m.dateKey || '',
+        m.timeHHMM || '',
+        m.name || '',
+        m.calories != null && m.calories !== '' ? m.calories : '',
+        m.protein != null && m.protein !== '' ? m.protein : '',
+        m.notes || ''
+      ];
+    });
+    return buildCSV(headers, rows);
+  }
+
+  function buildFastsCSV(state) {
+    var headers = ['date', 'protocol', 'start_time', 'end_time', 'target_hours', 'actual_hours', 'goal_met', 'notes'];
+    var sorted = state.fasts.slice().sort(function (a, b) {
+      return a.startMs - b.startMs;
+    });
+    var rows = sorted.map(function (f) {
+      var actualH = Math.max(0, (f.endMs - f.startMs) / 3600000).toFixed(2);
+      return [
+        toDateKey(f.startMs),
+        f.protocolLabel || f.protocolId || '',
+        new Date(f.startMs).toISOString(),
+        new Date(f.endMs).toISOString(),
+        f.targetHours != null ? f.targetHours : '',
+        actualH,
+        f.goalMet ? 'yes' : 'no',
+        f.notes || ''
+      ];
+    });
+    return buildCSV(headers, rows);
+  }
+
+  function parseImportedJSON(text) {
+    var parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Invalid backup format.');
+    }
+    var base = defaultState();
+    return {
+      version: SCHEMA_VERSION,
+      settings: Object.assign({}, base.settings, parsed.settings || {}),
+      schedule: normalizeSchedule(parsed.schedule),
+      ai: normalizeAI(parsed.ai),
+      activeFast: parsed.activeFast && typeof parsed.activeFast.startMs === 'number' ? parsed.activeFast : null,
+      lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
+      fasts: Array.isArray(parsed.fasts) ? parsed.fasts.filter(function (f) {
+        return f && typeof f.startMs === 'number' && typeof f.endMs === 'number';
+      }) : [],
+      meals: Array.isArray(parsed.meals) ? parsed.meals.filter(function (m) {
+        return m && typeof m.name === 'string' && typeof m.dateKey === 'string';
+      }) : []
+    };
+  }
+
+  /**
+   * Returns timestamp (ms) for a given local dateKey at HH:MM.
+   */
+  function dateKeyTimeToMs(dateKey, hhmm) {
+    var dParts = String(dateKey || '').split('-');
+    var tParts = String(hhmm || '00:00').split(':');
+    if (dParts.length !== 3 || tParts.length !== 2) return null;
+    var dt = new Date(
+      Number(dParts[0]),
+      Number(dParts[1]) - 1,
+      Number(dParts[2]),
+      Number(tParts[0]),
+      Number(tParts[1]),
+      0,
+      0
+    );
+    var ms = dt.getTime();
+    return isFinite(ms) ? ms : null;
+  }
+
+  /**
+   * Finds the next scheduled start timestamp strictly in the future (or >= fromMs).
+   */
+  function getNextScheduledStartMs(schedule, fromMs) {
+    if (!schedule || !schedule.enabled || !Array.isArray(schedule.days) || schedule.days.length === 0) {
+      return null;
+    }
+    var baseMs = typeof fromMs === 'number' ? fromMs : Date.now();
+    var todayKey = toDateKey(baseMs);
+    for (var offset = 0; offset <= 7; offset++) {
+      var candidateKey = shiftDateKey(todayKey, offset);
+      var candidateDate = parseDateKey(candidateKey);
+      if (schedule.days.indexOf(candidateDate.getDay()) === -1) continue;
+      var candidateMs = dateKeyTimeToMs(candidateKey, schedule.startTimeHHMM);
+      if (candidateMs && candidateMs >= baseMs) {
+        return candidateMs;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Checks if a scheduled fast should auto-start at `nowMs`.
+   * Returns `{ dateKey, startMs }` if due, otherwise `null`.
+   */
+  function getDueScheduledFast(schedule, activeFast, lastFastEndMs, nowMs) {
+    if (!schedule || !schedule.enabled || activeFast) return null;
+    if (!Array.isArray(schedule.days) || schedule.days.length === 0) return null;
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var todayKey = toDateKey(now);
+    if (schedule.lastTriggeredDateKey === todayKey) return null;
+
+    var dow = parseDateKey(todayKey).getDay();
+    if (schedule.days.indexOf(dow) === -1) return null;
+
+    var scheduledMs = dateKeyTimeToMs(todayKey, schedule.startTimeHHMM);
+    if (!scheduledMs || now < scheduledMs) return null;
+
+    // Don't retroactively hijack if the schedule was armed *after* today's slot
+    if (typeof schedule.armedAfterMs === 'number' && scheduledMs < schedule.armedAfterMs) {
+      return null;
+    }
+    // Don't restart if the user ended a fast after today's scheduled time
+    if (typeof lastFastEndMs === 'number' && lastFastEndMs >= scheduledMs) {
+      return null;
+    }
+    return { dateKey: todayKey, startMs: scheduledMs };
+  }
+
+  global.StillStorage = {
+    STORAGE_KEY: STORAGE_KEY,
+    defaultState: defaultState,
+    loadState: loadState,
+    saveState: saveState,
+    clearState: clearState,
+    generateId: generateId,
+    toDateKey: toDateKey,
+    parseDateKey: parseDateKey,
+    shiftDateKey: shiftDateKey,
+    toTimeHHMM: toTimeHHMM,
+    toLocalDateTimeInput: toLocalDateTimeInput,
+    fromLocalDateTimeInput: fromLocalDateTimeInput,
+    formatDisplayDateTime: formatDisplayDateTime,
+    formatDurationShort: formatDurationShort,
+    formatClockHMS: formatClockHMS,
+    buildCombinedCSV: buildCombinedCSV,
+    buildMealsCSV: buildMealsCSV,
+    buildFastsCSV: buildFastsCSV,
+    parseImportedJSON: parseImportedJSON,
+    dateKeyTimeToMs: dateKeyTimeToMs,
+    getNextScheduledStartMs: getNextScheduledStartMs,
+    getDueScheduledFast: getDueScheduledFast,
+    sanitizeForBackup: sanitizeForBackup
+  };
+})(window);

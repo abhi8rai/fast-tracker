@@ -560,6 +560,7 @@
         el.timerSublabel.textContent = 'Past ' + Protocols.formatHoursCompact(state.activeFast.targetHours) + 'h goal';
       }
 
+      el.timerStageBtn.hidden = false;
       el.timerStage.textContent = stageInfo.current.label;
 
       // Meta row: rebuild only when start/end/mode changes so buttons stay stable while ticking
@@ -628,7 +629,7 @@
           el.timerClock.textContent = '+' + Storage.formatClockHMS(Math.abs(eatRemainingMs));
           el.timerSublabel.textContent = 'Scheduled fast time passed';
         }
-        el.timerStage.textContent = eatRemainingMs > 0 ? 'View stages' : 'View fasting stages';
+        el.timerStageBtn.hidden = true;
 
         var eatSchedLayoutKey = 'eat-sched:' + state.lastFastEndMs + ':' + scheduledStartMs + ':' + (eatRemainingMs > 0 ? 'open' : 'due');
         if (lastTimerLayoutKey !== eatSchedLayoutKey) {
@@ -673,7 +674,7 @@
           el.timerClock.textContent = '+' + Storage.formatClockHMS(Math.abs(stdEatRemainingMs));
           el.timerSublabel.textContent = 'Ready to start ' + proto.label;
         }
-        el.timerStage.textContent = stdEatRemainingMs > 0 ? 'View stages' : 'View fasting stages';
+        el.timerStageBtn.hidden = true;
 
         var eatingLayoutKey = 'eat:' + state.lastFastEndMs + ':' + stdEatEndMs + ':' + (stdEatRemainingMs > 0 ? 'open' : 'closed');
         if (lastTimerLayoutKey !== eatingLayoutKey) {
@@ -703,6 +704,7 @@
         el.timerStatusText.textContent = 'Ready';
         el.timerClock.textContent = Storage.formatClockHMS(proto.fastHours * 3600000);
         el.timerSublabel.textContent = proto.label + ' · ' + proto.name;
+        el.timerStageBtn.hidden = false;
         el.timerStage.textContent = 'View fasting stages';
         el.stageNote.hidden = true;
       }
@@ -712,6 +714,7 @@
       el.timerStatusText.textContent = 'Ready';
       el.timerClock.textContent = Storage.formatClockHMS(proto.fastHours * 3600000);
       el.timerSublabel.textContent = proto.label + ' · ' + proto.name;
+      el.timerStageBtn.hidden = false;
       el.timerStage.textContent = 'View fasting stages';
 
       var readyLayoutKey = 'ready:' + proto.id + ':' + proto.fastHours + ':' + proto.eatHours;
@@ -1217,18 +1220,48 @@
     for (var d = -6; d <= 0; d++) {
       var key = Storage.shiftDateKey(todayKey, d);
       var hours = 0;
+      var hasGoalMet = false;
+      var hasEndedEarly = false;
       for (var j = 0; j < fasts.length; j++) {
         if (Storage.toDateKey(fasts[j].endMs) === key) {
           hours += Math.max(0, (fasts[j].endMs - fasts[j].startMs) / 3600000);
+          if (fasts[j].goalMet) hasGoalMet = true;
+          else hasEndedEarly = true;
         }
       }
-      if (key === todayKey && state.activeFast) {
+      var isToday = key === todayKey;
+      var isActiveToday = isToday && Boolean(state.activeFast);
+      if (isActiveToday) {
         hours += Math.max(0, (Date.now() - state.activeFast.startMs) / 3600000);
       }
       if (hours > maxHours) maxHours = hours;
       weekTotalHours += hours;
+      var mood = 'none';
+      var moodEmoji = '·';
+      var moodLabel = 'No fast logged';
+      if (hasGoalMet) {
+        mood = 'met';
+        moodEmoji = '😊';
+        moodLabel = 'Goal achieved';
+      } else if (hasEndedEarly) {
+        mood = 'early';
+        moodEmoji = '😕';
+        moodLabel = 'Goal not achieved';
+      } else if (isActiveToday) {
+        mood = 'active';
+        moodEmoji = '⏳';
+        moodLabel = 'Fast in progress';
+      }
       var label = Storage.parseDateKey(key).toLocaleDateString([], { weekday: 'narrow' });
-      dayBuckets.push({ key: key, label: label, hours: hours, isToday: key === todayKey });
+      dayBuckets.push({
+        key: key,
+        label: label,
+        hours: hours,
+        isToday: isToday,
+        mood: mood,
+        moodEmoji: moodEmoji,
+        moodLabel: moodLabel
+      });
     }
 
     el.chartTotalHours.textContent = (Math.round(weekTotalHours * 10) / 10) + 'h total';
@@ -1238,7 +1271,9 @@
       col.className = 'bar-col';
       var pct = Math.min(100, (bucket.hours / maxHours) * 100);
       var hText = bucket.hours >= 0.5 ? Math.round(bucket.hours) + 'h' : '';
+      var moodClass = 'bar-mood' + (bucket.mood === 'none' ? ' bar-mood-empty' : '');
       col.innerHTML =
+        '<span class="' + moodClass + '" role="img" aria-label="' + escapeHtml(bucket.moodLabel) + '" title="' + escapeHtml(bucket.moodLabel) + '">' + bucket.moodEmoji + '</span>' +
         '<span class="bar-value">' + escapeHtml(hText) + '</span>' +
         '<div class="bar-track"><div class="bar-fill' + (bucket.isToday ? ' today' : '') + '" style="height:' + pct.toFixed(1) + '%;"></div></div>' +
         '<span class="bar-day">' + escapeHtml(bucket.label) + '</span>';
@@ -1266,9 +1301,11 @@
       var badgeLabel = f.goalMet ? 'Goal met' : 'Ended early';
       var notesHtml = f.notes ? '<div class="list-card-notes">' + escapeHtml(f.notes) + '</div>' : '';
 
+      var fastType = f.protocolLabel || f.protocolId || 'Custom';
       card.innerHTML =
         '<div class="list-card-main">' +
-        '<div class="list-card-title">' + escapeHtml(Storage.formatDurationShort(durMs)) + ' · ' + escapeHtml(f.protocolLabel || f.protocolId || 'Fast') + '</div>' +
+        '<div class="list-card-title">You have fasted for ' + escapeHtml(Storage.formatDurationShort(durMs)) + '</div>' +
+        '<div class="list-card-subtitle">Fast type: ' + escapeHtml(fastType) + '</div>' +
         '<div class="list-card-meta">' +
         '<span class="' + badgeClass + '">' + badgeLabel + '</span>' +
         '<span>' + escapeHtml(Storage.formatDisplayDateTime(f.startMs)) + ' → ' + escapeHtml(Storage.formatDisplayDateTime(f.endMs)) + '</span>' +

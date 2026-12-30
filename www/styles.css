@@ -77,6 +77,10 @@ body.mode-eating {
   -webkit-tap-highlight-color: transparent;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -1240,6 +1244,13 @@ body.mode-fasting .status-dot {
   word-break: break-word;
 }
 
+.list-card-subtitle {
+  margin-top: 2px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
 .list-card-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1604,7 +1615,7 @@ body.mode-fasting .status-dot {
   grid-template-columns: repeat(7, 1fr);
   gap: 8px;
   align-items: end;
-  height: 112px;
+  height: 140px;
 }
 
 .bar-col {
@@ -1613,7 +1624,30 @@ body.mode-fasting .status-dot {
   align-items: center;
   height: 100%;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 4px;
+}
+
+.bar-mood {
+  font-size: 0.95rem;
+  line-height: 1.1;
+  min-height: 18px;
+}
+
+.bar-mood-empty {
+  color: var(--text-faint);
+  font-weight: 700;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 0.72rem;
+  color: var(--text-muted);
 }
 
 .bar-value {

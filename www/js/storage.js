@@ -16,7 +16,9 @@
         timerDisplay: 'remaining', // 'remaining' | 'elapsed'
         theme: 'system', // 'system' | 'light' | 'dark'
         calorieGoal: null,
-        proteinGoal: null
+        proteinGoal: null,
+        waterGoalMl: 2500,
+        waterUnit: 'ml' // 'ml' | 'oz'
       },
       schedule: {
         enabled: false,
@@ -39,6 +41,8 @@
         notifyStages: true,
         notifyMeals: true,
         mealReminderTimeHHMM: '13:00',
+        notifyWater: true,
+        waterIntervalHours: 2, // 1, 2, 3, 4
         beforeStartMin: 15, // 0, 15, 30, 60 (0 = only at start)
         beforeEndMin: 0,    // 0, 15, 30, 60 (0 = only at end)
         sentKeys: []        // recent notification IDs to prevent duplicates
@@ -46,8 +50,44 @@
       activeFast: null, // { id, startMs, targetHours, protocolId, protocolLabel }
       lastFastEndMs: null, // for showing current eating window timer
       fasts: [], // completed fasts: { id, startMs, endMs, targetHours, protocolId, protocolLabel, goalMet, notes }
-      meals: []  // { id, dateKey, timeHHMM, timestampMs, name, calories, protein, notes }
+      meals: [], // { id, dateKey, timeHHMM, timestampMs, name, calories, protein, notes }
+      water: []  // { id, dateKey, timeHHMM, timestampMs, amountMl }
     };
+  }
+
+  function normalizeWaterList(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (w) {
+      return w && typeof w.dateKey === 'string' && typeof w.amountMl === 'number' && isFinite(w.amountMl) && w.amountMl > 0;
+    });
+  }
+
+  function normalizeSettings(raw) {
+    var base = defaultState().settings;
+    var merged = Object.assign({}, base, raw || {});
+    merged.waterUnit = merged.waterUnit === 'oz' ? 'oz' : 'ml';
+    var wg = Number(merged.waterGoalMl);
+    merged.waterGoalMl = isFinite(wg) && wg > 0 ? Math.round(wg) : base.waterGoalMl;
+    return merged;
+  }
+
+  var ML_PER_OZ = 29.5735;
+
+  function mlToOz(ml) {
+    return Math.round((Number(ml) / ML_PER_OZ) * 10) / 10;
+  }
+
+  function ozToMl(oz) {
+    return Math.round(Number(oz) * ML_PER_OZ);
+  }
+
+  function formatWaterAmount(amountMl, unit) {
+    var ml = Math.max(0, Number(amountMl) || 0);
+    if (unit === 'oz') {
+      var oz = mlToOz(ml);
+      return (Number.isInteger(oz) ? String(oz) : String(oz)) + ' oz';
+    }
+    return Math.round(ml).toLocaleString() + ' ml';
   }
 
   function normalizeSchedule(raw) {
@@ -94,6 +134,10 @@
     var mealTime = typeof raw.mealReminderTimeHHMM === 'string' && /^\d{2}:\d{2}$/.test(raw.mealReminderTimeHHMM)
       ? raw.mealReminderTimeHHMM
       : base.mealReminderTimeHHMM;
+    var validWaterHours = [1, 2, 3, 4];
+    var waterHours = validWaterHours.indexOf(Number(raw.waterIntervalHours)) !== -1
+      ? Number(raw.waterIntervalHours)
+      : base.waterIntervalHours;
     var sentKeys = Array.isArray(raw.sentKeys)
       ? raw.sentKeys.filter(function (k) { return typeof k === 'string'; }).slice(-60)
       : [];
@@ -104,6 +148,8 @@
       notifyStages: raw.notifyStages !== false,
       notifyMeals: raw.notifyMeals !== false,
       mealReminderTimeHHMM: mealTime,
+      notifyWater: raw.notifyWater !== false,
+      waterIntervalHours: waterHours,
       beforeStartMin: beforeStart,
       beforeEndMin: beforeEnd,
       sentKeys: sentKeys
@@ -127,14 +173,15 @@
       var base = defaultState();
       return {
         version: SCHEMA_VERSION,
-        settings: Object.assign({}, base.settings, parsed.settings || {}),
+        settings: normalizeSettings(parsed.settings),
         schedule: normalizeSchedule(parsed.schedule),
         ai: normalizeAI(parsed.ai),
         notifications: normalizeNotifications(parsed.notifications),
         activeFast: parsed.activeFast && typeof parsed.activeFast.startMs === 'number' ? parsed.activeFast : null,
         lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
         fasts: Array.isArray(parsed.fasts) ? parsed.fasts : [],
-        meals: Array.isArray(parsed.meals) ? parsed.meals : []
+        meals: Array.isArray(parsed.meals) ? parsed.meals : [],
+        water: normalizeWaterList(parsed.water)
       };
     } catch (err) {
       return defaultState();
@@ -263,6 +310,7 @@
       'food_name',
       'calories_kcal',
       'protein_g',
+      'water_ml',
       'notes'
     ];
     var rows = [];
@@ -282,6 +330,7 @@
         f.targetHours != null ? f.targetHours : '',
         actualH,
         f.goalMet ? 'yes' : 'no',
+        '',
         '',
         '',
         '',
@@ -307,10 +356,46 @@
         m.name || '',
         m.calories != null && m.calories !== '' ? m.calories : '',
         m.protein != null && m.protein !== '' ? m.protein : '',
+        '',
         m.notes || ''
       ]);
     }
 
+    var sortedWater = (Array.isArray(state.water) ? state.water : []).slice().sort(function (a, b) {
+      if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? -1 : 1;
+      return String(a.timeHHMM || '').localeCompare(String(b.timeHHMM || ''));
+    });
+    for (var k = 0; k < sortedWater.length; k++) {
+      var w = sortedWater[k];
+      rows.push([
+        'water',
+        w.dateKey || '',
+        w.timeHHMM || '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        Math.round(w.amountMl),
+        ''
+      ]);
+    }
+
+    return buildCSV(headers, rows);
+  }
+
+  function buildWaterCSV(state) {
+    var headers = ['date', 'time', 'amount_ml'];
+    var sorted = (Array.isArray(state.water) ? state.water : []).slice().sort(function (a, b) {
+      if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? -1 : 1;
+      return String(a.timeHHMM || '').localeCompare(String(b.timeHHMM || ''));
+    });
+    var rows = sorted.map(function (w) {
+      return [w.dateKey || '', w.timeHHMM || '', Math.round(w.amountMl)];
+    });
     return buildCSV(headers, rows);
   }
 
@@ -362,7 +447,7 @@
     var base = defaultState();
     return {
       version: SCHEMA_VERSION,
-      settings: Object.assign({}, base.settings, parsed.settings || {}),
+      settings: normalizeSettings(parsed.settings),
       schedule: normalizeSchedule(parsed.schedule),
       ai: normalizeAI(parsed.ai),
       notifications: normalizeNotifications(parsed.notifications),
@@ -373,7 +458,8 @@
       }) : [],
       meals: Array.isArray(parsed.meals) ? parsed.meals.filter(function (m) {
         return m && typeof m.name === 'string' && typeof m.dateKey === 'string';
-      }) : []
+      }) : [],
+      water: normalizeWaterList(parsed.water)
     };
   }
 
@@ -465,6 +551,10 @@
     buildCombinedCSV: buildCombinedCSV,
     buildMealsCSV: buildMealsCSV,
     buildFastsCSV: buildFastsCSV,
+    buildWaterCSV: buildWaterCSV,
+    mlToOz: mlToOz,
+    ozToMl: ozToMl,
+    formatWaterAmount: formatWaterAmount,
     parseImportedJSON: parseImportedJSON,
     dateKeyTimeToMs: dateKeyTimeToMs,
     getNextScheduledStartMs: getNextScheduledStartMs,

@@ -67,6 +67,11 @@
     el.quickStreak = document.getElementById('quick-streak');
     el.quickFasts = document.getElementById('quick-fasts');
     el.quickMealsToday = document.getElementById('quick-meals-today');
+    el.timerWaterValue = document.getElementById('timer-water-value');
+    el.timerWaterFill = document.getElementById('timer-water-fill');
+    el.timerWaterAddSm = document.getElementById('timer-water-add-sm');
+    el.timerWaterAddLg = document.getElementById('timer-water-add-lg');
+    el.timerWaterUndo = document.getElementById('timer-water-undo');
 
     // Meals
     el.mealPrevDay = document.getElementById('meal-prev-day');
@@ -84,6 +89,14 @@
     el.addMealBtn = document.getElementById('add-meal-btn');
     el.scanMealBtn = document.getElementById('scan-meal-btn');
     el.mealList = document.getElementById('meal-list');
+    el.mealsWaterValue = document.getElementById('meals-water-value');
+    el.mealsWaterFill = document.getElementById('meals-water-fill');
+    el.mealsWaterAddSm = document.getElementById('meals-water-add-sm');
+    el.mealsWaterAddLg = document.getElementById('meals-water-add-lg');
+    el.mealsWaterCustom = document.getElementById('meals-water-custom');
+    el.mealsWaterUndo = document.getElementById('meals-water-undo');
+    el.mealsWaterEntries = document.getElementById('meals-water-entries');
+    el.histWaterAvg = document.getElementById('hist-water-avg');
 
     // History
     el.historyExportBtn = document.getElementById('history-export-btn');
@@ -103,6 +116,9 @@
     el.settingTheme = document.getElementById('setting-theme');
     el.settingCalGoal = document.getElementById('setting-cal-goal');
     el.settingProGoal = document.getElementById('setting-pro-goal');
+    el.settingWaterUnit = document.getElementById('setting-water-unit');
+    el.settingWaterGoalLabel = document.getElementById('setting-water-goal-label');
+    el.settingWaterGoal = document.getElementById('setting-water-goal');
     el.settingAiProvider = document.getElementById('setting-ai-provider');
     el.settingAiHint = document.getElementById('setting-ai-hint');
     el.settingAiKey = document.getElementById('setting-ai-key');
@@ -117,12 +133,19 @@
     el.settingNotifStages = document.getElementById('setting-notif-stages');
     el.settingNotifMeals = document.getElementById('setting-notif-meals');
     el.settingNotifMealTime = document.getElementById('setting-notif-meal-time');
+    el.settingNotifWater = document.getElementById('setting-notif-water');
+    el.settingNotifWaterInterval = document.getElementById('setting-notif-water-interval');
     el.settingNotifBeforeStart = document.getElementById('setting-notif-before-start');
     el.settingNotifBeforeEnd = document.getElementById('setting-notif-before-end');
     el.testNotifBtn = document.getElementById('test-notif-btn');
     el.exportAllCsvBtn = document.getElementById('export-all-csv-btn');
     el.exportMealsCsvBtn = document.getElementById('export-meals-csv-btn');
     el.exportFastsCsvBtn = document.getElementById('export-fasts-csv-btn');
+    el.exportWaterCsvBtn = document.getElementById('export-water-csv-btn');
+    el.waterModal = document.getElementById('water-modal');
+    el.waterForm = document.getElementById('water-form');
+    el.waterAmountLabel = document.getElementById('water-amount-label');
+    el.waterAmountInput = document.getElementById('water-amount-input');
     el.exportJsonBtn = document.getElementById('export-json-btn');
     el.importJsonBtn = document.getElementById('import-json-btn');
     el.importJsonInput = document.getElementById('import-json-input');
@@ -743,6 +766,144 @@
     }
 
     renderQuickStats();
+    renderWater();
+  }
+
+  // ---------- Water Tracker ----------
+  function getWaterEntriesForDate(dateKey) {
+    var list = Array.isArray(state.water) ? state.water : [];
+    return list
+      .filter(function (w) { return w.dateKey === dateKey; })
+      .sort(function (a, b) { return (a.timestampMs || 0) - (b.timestampMs || 0); });
+  }
+
+  function getWaterTotalMl(dateKey) {
+    var entries = getWaterEntriesForDate(dateKey);
+    var sum = 0;
+    for (var i = 0; i < entries.length; i++) {
+      sum += Number(entries[i].amountMl) || 0;
+    }
+    return sum;
+  }
+
+  function getWaterQuickAmountsMl() {
+    if (state.settings.waterUnit === 'oz') {
+      return { sm: Storage.ozToMl(8), lg: Storage.ozToMl(16), smLabel: '+8 oz', lgLabel: '+16 oz' };
+    }
+    return { sm: 250, lg: 500, smLabel: '+250 ml', lgLabel: '+500 ml' };
+  }
+
+  function addWater(amountMl, dateKey) {
+    var ml = Math.round(Number(amountMl));
+    if (!isFinite(ml) || ml <= 0) return;
+    if (!Array.isArray(state.water)) state.water = [];
+    var targetDate = dateKey || Storage.toDateKey(Date.now());
+    var entry = {
+      id: Storage.generateId('water'),
+      dateKey: targetDate,
+      timeHHMM: Storage.toTimeHHMM(Date.now()),
+      timestampMs: Date.now(),
+      amountMl: ml
+    };
+    state.water.push(entry);
+    persist();
+    syncCordovaAlarms();
+    Platform.haptic(10);
+    renderWater();
+    showToast('Added ' + Storage.formatWaterAmount(ml, state.settings.waterUnit), 'Undo', function () {
+      deleteWaterEntry(entry.id, true);
+    });
+  }
+
+  function undoLastWater(dateKey) {
+    var entries = getWaterEntriesForDate(dateKey);
+    if (entries.length === 0) return;
+    deleteWaterEntry(entries[entries.length - 1].id, false);
+  }
+
+  function deleteWaterEntry(entryId, silent) {
+    if (!Array.isArray(state.water)) return;
+    var idx = -1;
+    for (var i = 0; i < state.water.length; i++) {
+      if (state.water[i].id === entryId) { idx = i; break; }
+    }
+    if (idx === -1) return;
+    var removed = state.water.splice(idx, 1)[0];
+    persist();
+    syncCordovaAlarms();
+    renderWater();
+    if (!silent) {
+      showToast('Removed ' + Storage.formatWaterAmount(removed.amountMl, state.settings.waterUnit), 'Undo', function () {
+        state.water.push(removed);
+        persist();
+        syncCordovaAlarms();
+        renderWater();
+      });
+    }
+  }
+
+  function openWaterModal() {
+    var isOz = state.settings.waterUnit === 'oz';
+    el.waterAmountLabel.textContent = isOz ? 'Amount (oz)' : 'Amount (ml)';
+    el.waterAmountInput.placeholder = isOz ? 'e.g., 12' : 'e.g., 350';
+    el.waterAmountInput.value = '';
+    el.waterAmountInput.max = isOz ? '200' : '5000';
+    el.waterAmountInput.step = isOz ? '0.5' : '1';
+    openModal(el.waterModal);
+    setTimeout(function () { el.waterAmountInput.focus(); }, 120);
+  }
+
+  function renderWater() {
+    var unit = state.settings.waterUnit === 'oz' ? 'oz' : 'ml';
+    var goalMl = Math.max(1, Number(state.settings.waterGoalMl) || 2500);
+    var quick = getWaterQuickAmountsMl();
+
+    // 1. Timer card (always today)
+    var todayKey = Storage.toDateKey(Date.now());
+    var todayEntries = getWaterEntriesForDate(todayKey);
+    var todayMl = getWaterTotalMl(todayKey);
+    var todayPct = Math.min(100, (todayMl / goalMl) * 100);
+    el.timerWaterValue.textContent = Storage.formatWaterAmount(todayMl, unit) + ' / ' + Storage.formatWaterAmount(goalMl, unit);
+    el.timerWaterFill.style.width = todayPct.toFixed(1) + '%';
+    el.timerWaterAddSm.textContent = quick.smLabel;
+    el.timerWaterAddLg.textContent = quick.lgLabel;
+    el.timerWaterUndo.disabled = todayEntries.length === 0;
+
+    // 2. Meals card (follows selectedMealDate)
+    var mealEntries = getWaterEntriesForDate(selectedMealDate);
+    var mealMl = getWaterTotalMl(selectedMealDate);
+    var mealPct = Math.min(100, (mealMl / goalMl) * 100);
+    el.mealsWaterValue.textContent = Storage.formatWaterAmount(mealMl, unit) + ' / ' + Storage.formatWaterAmount(goalMl, unit);
+    el.mealsWaterFill.style.width = mealPct.toFixed(1) + '%';
+    el.mealsWaterAddSm.textContent = quick.smLabel;
+    el.mealsWaterAddLg.textContent = quick.lgLabel;
+    el.mealsWaterUndo.disabled = mealEntries.length === 0;
+
+    el.mealsWaterEntries.innerHTML = '';
+    if (mealEntries.length > 0) {
+      el.mealsWaterEntries.hidden = false;
+      mealEntries.forEach(function (entry) {
+        var pill = document.createElement('span');
+        pill.className = 'water-entry-pill';
+        pill.innerHTML =
+          '<span>' + escapeHtml(formatTimeDisplay(entry.timeHHMM)) + ' · ' + escapeHtml(Storage.formatWaterAmount(entry.amountMl, unit)) + '</span>' +
+          '<button type="button" class="water-entry-del" aria-label="Remove entry">×</button>';
+        pill.querySelector('.water-entry-del').addEventListener('click', function () {
+          deleteWaterEntry(entry.id, false);
+        });
+        el.mealsWaterEntries.appendChild(pill);
+      });
+    } else {
+      el.mealsWaterEntries.hidden = true;
+    }
+
+    // 3. History 7-day average
+    var total7Ml = 0;
+    for (var d = -6; d <= 0; d++) {
+      total7Ml += getWaterTotalMl(Storage.shiftDateKey(todayKey, d));
+    }
+    var avgMl = total7Ml / 7;
+    el.histWaterAvg.textContent = Storage.formatWaterAmount(avgMl, unit) + '/day';
   }
 
   // ---------- Fasting Stages View ----------
@@ -1378,6 +1539,8 @@
     el.settingNotifStages.checked = notif.notifyStages !== false;
     el.settingNotifMeals.checked = notif.notifyMeals !== false;
     el.settingNotifMealTime.value = notif.mealReminderTimeHHMM || '13:00';
+    el.settingNotifWater.checked = notif.notifyWater !== false;
+    el.settingNotifWaterInterval.value = String(notif.waterIntervalHours || 2);
     el.settingNotifBeforeStart.value = String(notif.beforeStartMin || 0);
     el.settingNotifBeforeEnd.value = String(notif.beforeEndMin || 0);
 
@@ -1482,6 +1645,31 @@
             title: 'Log your meal',
             body: 'No meals logged yet today — tap to add or scan your meal.'
           });
+        }
+      }
+    }
+
+    // 5. Hydration reminders (8 AM–9 PM local time, stops once today's goal is met)
+    if (notif.notifyWater !== false) {
+      var wTodayKey = Storage.toDateKey(Date.now());
+      var wGoalMl = Math.max(1, Number(state.settings.waterGoalMl) || 2500);
+      if (getWaterTotalMl(wTodayKey) < wGoalMl) {
+        var stepH = Math.max(1, Math.min(4, Number(notif.waterIntervalHours) || 2));
+        var slotIdx = 0;
+        for (var hour = 8; hour <= 21; hour += stepH) {
+          var hh = hour < 10 ? '0' + hour : String(hour);
+          var wAtMs = Storage.dateKeyTimeToMs(wTodayKey, hh + ':00');
+          if (wAtMs) {
+            alarms.push({
+              id: 500 + slotIdx,
+              key: 'water:' + wTodayKey + ':' + hh,
+              atMs: wAtMs,
+              view: 'timer',
+              title: 'Time to hydrate',
+              body: 'Logged ' + Storage.formatWaterAmount(getWaterTotalMl(wTodayKey), state.settings.waterUnit) + ' of ' + Storage.formatWaterAmount(wGoalMl, state.settings.waterUnit) + ' today.'
+            });
+          }
+          slotIdx++;
         }
       }
     }
@@ -1600,6 +1788,13 @@
     renderSegmentedActive(el.settingTheme, state.settings.theme || 'system');
     el.settingCalGoal.value = state.settings.calorieGoal ? state.settings.calorieGoal : '';
     el.settingProGoal.value = state.settings.proteinGoal ? state.settings.proteinGoal : '';
+    var wUnit = state.settings.waterUnit === 'oz' ? 'oz' : 'ml';
+    renderSegmentedActive(el.settingWaterUnit, wUnit);
+    el.settingWaterGoalLabel.textContent = wUnit === 'oz' ? 'Daily water goal (oz)' : 'Daily water goal (ml)';
+    el.settingWaterGoal.value = wUnit === 'oz'
+      ? Math.round(Storage.mlToOz(state.settings.waterGoalMl || 2500))
+      : (state.settings.waterGoalMl || 2500);
+    el.settingWaterGoal.step = wUnit === 'oz' ? '1' : '50';
     el.infoRuntime.textContent = Platform.getRuntimeLabel();
     el.installPwaRow.hidden = !Platform.canPromptInstall();
   }
@@ -1624,9 +1819,16 @@
       }
       content = Storage.buildFastsCSV(state);
       filename = 'still-fasts-' + dateStamp + '.csv';
+    } else if (kind === 'water') {
+      if (!Array.isArray(state.water) || state.water.length === 0) {
+        showToast('No water logs to export yet');
+        return;
+      }
+      content = Storage.buildWaterCSV(state);
+      filename = 'still-water-' + dateStamp + '.csv';
     } else {
-      if (state.meals.length === 0 && state.fasts.length === 0) {
-        showToast('Log a fast or meal before exporting');
+      if (state.meals.length === 0 && state.fasts.length === 0 && (!Array.isArray(state.water) || state.water.length === 0)) {
+        showToast('Log a fast, meal, or water before exporting');
         return;
       }
       content = Storage.buildCombinedCSV(state);
@@ -1928,16 +2130,48 @@
     el.mealPrevDay.addEventListener('click', function () {
       selectedMealDate = Storage.shiftDateKey(selectedMealDate, -1);
       renderMeals();
+      renderWater();
     });
     el.mealNextDay.addEventListener('click', function () {
       selectedMealDate = Storage.shiftDateKey(selectedMealDate, 1);
       renderMeals();
+      renderWater();
     });
     el.mealTodayBtn.addEventListener('click', function () {
       selectedMealDate = Storage.toDateKey(Date.now());
       renderMeals();
+      renderWater();
     });
     el.addMealBtn.addEventListener('click', function () { openMealModal(null); });
+
+    // Water tracking controls
+    el.timerWaterAddSm.addEventListener('click', function () {
+      addWater(getWaterQuickAmountsMl().sm, Storage.toDateKey(Date.now()));
+    });
+    el.timerWaterAddLg.addEventListener('click', function () {
+      addWater(getWaterQuickAmountsMl().lg, Storage.toDateKey(Date.now()));
+    });
+    el.timerWaterUndo.addEventListener('click', function () {
+      undoLastWater(Storage.toDateKey(Date.now()));
+    });
+    el.mealsWaterAddSm.addEventListener('click', function () {
+      addWater(getWaterQuickAmountsMl().sm, selectedMealDate);
+    });
+    el.mealsWaterAddLg.addEventListener('click', function () {
+      addWater(getWaterQuickAmountsMl().lg, selectedMealDate);
+    });
+    el.mealsWaterCustom.addEventListener('click', openWaterModal);
+    el.mealsWaterUndo.addEventListener('click', function () {
+      undoLastWater(selectedMealDate);
+    });
+    el.waterForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var val = Number(el.waterAmountInput.value);
+      if (!isFinite(val) || val <= 0) return;
+      var ml = state.settings.waterUnit === 'oz' ? Storage.ozToMl(val) : Math.round(val);
+      closeModal(el.waterModal);
+      addWater(ml, selectedMealDate);
+    });
     el.scanMealBtn.addEventListener('click', openScanMealModal);
 
     // Scan meal modal events
@@ -2071,6 +2305,25 @@
       renderMeals();
     });
 
+    // Water settings
+    el.settingWaterUnit.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.settings.waterUnit = this.getAttribute('data-value') === 'oz' ? 'oz' : 'ml';
+        persist();
+        renderSettings();
+        renderWater();
+      });
+    });
+    el.settingWaterGoal.addEventListener('change', function () {
+      var val = Number(this.value);
+      if (!isFinite(val) || val <= 0) val = state.settings.waterUnit === 'oz' ? 85 : 2500;
+      state.settings.waterGoalMl = state.settings.waterUnit === 'oz' ? Storage.ozToMl(val) : Math.round(val);
+      persist();
+      syncCordovaAlarms();
+      renderSettings();
+      renderWater();
+    });
+
     // AI Scanner settings
     el.settingAiProvider.querySelectorAll('button').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -2162,6 +2415,16 @@
         syncCordovaAlarms();
       }
     });
+    el.settingNotifWater.addEventListener('change', function () {
+      state.notifications.notifyWater = this.checked;
+      persist();
+      syncCordovaAlarms();
+    });
+    el.settingNotifWaterInterval.addEventListener('change', function () {
+      state.notifications.waterIntervalHours = Number(this.value) || 2;
+      persist();
+      syncCordovaAlarms();
+    });
     el.settingNotifBeforeStart.addEventListener('change', function () {
       state.notifications.beforeStartMin = Number(this.value) || 0;
       persist();
@@ -2195,6 +2458,7 @@
     el.exportAllCsvBtn.addEventListener('click', function () { exportCSV('all'); });
     el.exportMealsCsvBtn.addEventListener('click', function () { exportCSV('meals'); });
     el.exportFastsCsvBtn.addEventListener('click', function () { exportCSV('fasts'); });
+    el.exportWaterCsvBtn.addEventListener('click', function () { exportCSV('water'); });
     el.exportJsonBtn.addEventListener('click', exportJSON);
     el.importJsonBtn.addEventListener('click', function () { el.importJsonInput.click(); });
     el.importJsonInput.addEventListener('change', function () {

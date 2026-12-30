@@ -17,6 +17,8 @@
 
   var state = Storage.loadState();
   var activeView = 'timer';
+  var activeHistoryTab = 'fasting';
+  var weightRange = '30d';
   var selectedMealDate = Storage.toDateKey(Date.now());
   var timerInterval = null;
   var lastTimerLayoutKey = '';
@@ -97,6 +99,18 @@
     el.mealsWaterUndo = document.getElementById('meals-water-undo');
     el.mealsWaterEntries = document.getElementById('meals-water-entries');
     el.histWaterAvg = document.getElementById('hist-water-avg');
+    el.historySubtitle = document.getElementById('history-subtitle');
+    el.historySubtabs = document.getElementById('history-subtabs');
+    el.historyPanelFasting = document.getElementById('history-panel-fasting');
+    el.historyPanelWeight = document.getElementById('history-panel-weight');
+    el.weightStatCurrent = document.getElementById('weight-stat-current');
+    el.weightStatChange = document.getElementById('weight-stat-change');
+    el.weightStatGoal = document.getElementById('weight-stat-goal');
+    el.weightStatGoalLabel = document.getElementById('weight-stat-goal-label');
+    el.addWeightBtn = document.getElementById('add-weight-btn');
+    el.weightRangeTabs = document.getElementById('weight-range-tabs');
+    el.weightChartWrap = document.getElementById('weight-chart-wrap');
+    el.weightList = document.getElementById('weight-list');
 
     // History
     el.historyExportBtn = document.getElementById('history-export-btn');
@@ -119,6 +133,9 @@
     el.settingWaterUnit = document.getElementById('setting-water-unit');
     el.settingWaterGoalLabel = document.getElementById('setting-water-goal-label');
     el.settingWaterGoal = document.getElementById('setting-water-goal');
+    el.settingWeightUnit = document.getElementById('setting-weight-unit');
+    el.settingWeightGoalLabel = document.getElementById('setting-weight-goal-label');
+    el.settingWeightGoal = document.getElementById('setting-weight-goal');
     el.settingAiProvider = document.getElementById('setting-ai-provider');
     el.settingAiHint = document.getElementById('setting-ai-hint');
     el.settingAiKey = document.getElementById('setting-ai-key');
@@ -142,6 +159,15 @@
     el.exportMealsCsvBtn = document.getElementById('export-meals-csv-btn');
     el.exportFastsCsvBtn = document.getElementById('export-fasts-csv-btn');
     el.exportWaterCsvBtn = document.getElementById('export-water-csv-btn');
+    el.exportWeightCsvBtn = document.getElementById('export-weight-csv-btn');
+    el.weightModal = document.getElementById('weight-modal');
+    el.weightModalTitle = document.getElementById('weight-modal-title');
+    el.weightForm = document.getElementById('weight-form');
+    el.weightId = document.getElementById('weight-id');
+    el.weightValueLabel = document.getElementById('weight-value-label');
+    el.weightValueInput = document.getElementById('weight-value-input');
+    el.weightDateInput = document.getElementById('weight-date-input');
+    el.weightNotesInput = document.getElementById('weight-notes-input');
     el.waterModal = document.getElementById('water-modal');
     el.waterForm = document.getElementById('water-form');
     el.waterAmountLabel = document.getElementById('water-amount-label');
@@ -1350,8 +1376,275 @@
     });
   }
 
+  // ---------- History Sub-tabs & Weight Tracker ----------
+  function switchHistoryTab(tab) {
+    activeHistoryTab = tab === 'weight' ? 'weight' : 'fasting';
+    el.historyPanelFasting.hidden = activeHistoryTab !== 'fasting';
+    el.historyPanelWeight.hidden = activeHistoryTab !== 'weight';
+    el.historySubtitle.textContent = activeHistoryTab === 'weight'
+      ? 'Weigh-ins & loss trend'
+      : 'Completed fasts & consistency';
+    el.historySubtabs.querySelectorAll('button').forEach(function (btn) {
+      var isActive = btn.getAttribute('data-tab') === activeHistoryTab;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    if (activeHistoryTab === 'weight') renderWeight();
+    else renderHistory();
+  }
+
+  function getSortedWeightsAsc() {
+    var list = Array.isArray(state.weights) ? state.weights.slice() : [];
+    return list.sort(function (a, b) {
+      if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? -1 : 1;
+      return (a.timestampMs || 0) - (b.timestampMs || 0);
+    });
+  }
+
+  function openWeightModal(entry) {
+    var unit = state.settings.weightUnit === 'lb' ? 'lb' : 'kg';
+    el.weightValueLabel.textContent = unit === 'lb' ? 'Weight (lb)' : 'Weight (kg)';
+    el.weightValueInput.placeholder = unit === 'lb' ? 'e.g., 160.5' : 'e.g., 72.5';
+    el.weightValueInput.max = unit === 'lb' ? '1100' : '500';
+    if (entry) {
+      el.weightModalTitle.textContent = 'Edit weigh-in';
+      el.weightId.value = entry.id;
+      el.weightValueInput.value = unit === 'lb'
+        ? Storage.kgToLb(entry.weightKg).toFixed(1)
+        : (Math.round(entry.weightKg * 10) / 10).toFixed(1);
+      el.weightDateInput.value = entry.dateKey || Storage.toDateKey(Date.now());
+      el.weightNotesInput.value = entry.notes || '';
+    } else {
+      el.weightModalTitle.textContent = 'Log weight';
+      el.weightId.value = '';
+      el.weightValueInput.value = '';
+      el.weightDateInput.value = Storage.toDateKey(Date.now());
+      el.weightNotesInput.value = '';
+    }
+    openModal(el.weightModal);
+    setTimeout(function () { el.weightValueInput.focus(); }, 120);
+  }
+
+  function deleteWeight(entryId) {
+    if (!Array.isArray(state.weights)) return;
+    var idx = -1;
+    for (var i = 0; i < state.weights.length; i++) {
+      if (state.weights[i].id === entryId) { idx = i; break; }
+    }
+    if (idx === -1) return;
+    var removed = state.weights.splice(idx, 1)[0];
+    persist();
+    renderWeight();
+    showToast('Weigh-in deleted', 'Undo', function () {
+      state.weights.push(removed);
+      persist();
+      renderWeight();
+    });
+  }
+
+  function formatShortDate(dateKey) {
+    return Storage.parseDateKey(dateKey).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  }
+
+  function renderWeightChartSVG(allAsc) {
+    var unit = state.settings.weightUnit === 'lb' ? 'lb' : 'kg';
+    var toDisp = function (kg) { return unit === 'lb' ? Storage.kgToLb(kg) : Math.round(kg * 10) / 10; };
+
+    var filtered = allAsc;
+    if (weightRange === '7d' || weightRange === '30d') {
+      var daysBack = weightRange === '7d' ? -6 : -29;
+      var cutoffKey = Storage.shiftDateKey(Storage.toDateKey(Date.now()), daysBack);
+      filtered = allAsc.filter(function (w) { return w.dateKey >= cutoffKey; });
+    }
+
+    if (filtered.length < 2) {
+      el.weightChartWrap.innerHTML =
+        '<div class="weight-empty">' +
+        '<span>' + (filtered.length === 0 ? 'No weigh-ins in this range' : 'Log at least 2 weigh-ins to see your trend line') + '</span>' +
+        '<small>Tap "Log weight" above to add an entry.</small>' +
+        '</div>';
+      return;
+    }
+
+    var W = 320;
+    var H = 170;
+    var padL = 42;
+    var padR = 14;
+    var padT = 16;
+    var padB = 26;
+    var plotW = W - padL - padR;
+    var plotH = H - padT - padB;
+
+    var vals = filtered.map(function (w) { return toDisp(w.weightKg); });
+    var goalKg = Number(state.settings.weightGoalKg);
+    var hasGoal = isFinite(goalKg) && goalKg > 0;
+    var goalDisp = hasGoal ? toDisp(goalKg) : null;
+
+    var minV = Math.min.apply(null, vals);
+    var maxV = Math.max.apply(null, vals);
+    if (hasGoal) {
+      minV = Math.min(minV, goalDisp);
+      maxV = Math.max(maxV, goalDisp);
+    }
+    var span = maxV - minV;
+    if (span < 1) { minV -= 0.5; maxV += 0.5; span = maxV - minV; }
+    var padVal = span * 0.14;
+    var yMin = minV - padVal;
+    var yMax = maxV + padVal;
+
+    var xAt = function (i) { return padL + (i / (filtered.length - 1)) * plotW; };
+    var yAt = function (v) { return padT + (1 - (v - yMin) / (yMax - yMin)) * plotH; };
+
+    var pts = filtered.map(function (w, i) {
+      return { x: xAt(i), y: yAt(vals[i]), v: vals[i], key: w.dateKey };
+    });
+
+    var linePath = pts.map(function (p, i) {
+      return (i === 0 ? 'M' : 'L') + p.x.toFixed(1) + ' ' + p.y.toFixed(1);
+    }).join(' ');
+    var areaPath = linePath + ' L' + pts[pts.length - 1].x.toFixed(1) + ' ' + (padT + plotH).toFixed(1) +
+      ' L' + pts[0].x.toFixed(1) + ' ' + (padT + plotH).toFixed(1) + ' Z';
+
+    var midV = (yMin + yMax) / 2;
+    var gridSvg =
+      '<line class="weight-grid-line" x1="' + padL + '" y1="' + padT + '" x2="' + (W - padR) + '" y2="' + padT + '"></line>' +
+      '<line class="weight-grid-line" x1="' + padL + '" y1="' + (padT + plotH / 2).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH / 2).toFixed(1) + '"></line>' +
+      '<line class="weight-grid-line" x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '"></line>' +
+      '<text class="weight-axis-label" x="' + (padL - 6) + '" y="' + (padT + 3) + '" text-anchor="end">' + yMax.toFixed(1) + '</text>' +
+      '<text class="weight-axis-label" x="' + (padL - 6) + '" y="' + (padT + plotH / 2 + 3).toFixed(1) + '" text-anchor="end">' + midV.toFixed(1) + '</text>' +
+      '<text class="weight-axis-label" x="' + (padL - 6) + '" y="' + (padT + plotH + 3) + '" text-anchor="end">' + yMin.toFixed(1) + '</text>';
+
+    var goalSvg = '';
+    if (hasGoal) {
+      var gy = yAt(goalDisp).toFixed(1);
+      goalSvg =
+        '<line class="weight-goal-line" x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy + '"></line>' +
+        '<text class="weight-axis-label" x="' + (W - padR) + '" y="' + (Number(gy) - 4).toFixed(1) + '" text-anchor="end">Goal ' + goalDisp.toFixed(1) + '</text>';
+    }
+
+    var dotsSvg = pts.map(function (p, i) {
+      var cls = i === pts.length - 1 ? 'weight-dot weight-dot-latest' : 'weight-dot';
+      return '<circle class="' + cls + '" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + (i === pts.length - 1 ? 4.5 : 3.5) + '"><title>' +
+        escapeHtml(formatShortDate(p.key) + ': ' + p.v.toFixed(1) + ' ' + unit) + '</title></circle>';
+    }).join('');
+
+    var xLabelsSvg =
+      '<text class="weight-axis-label" x="' + padL + '" y="' + (H - 6) + '" text-anchor="start">' + escapeHtml(formatShortDate(filtered[0].dateKey)) + '</text>' +
+      '<text class="weight-axis-label" x="' + (W - padR) + '" y="' + (H - 6) + '" text-anchor="end">' + escapeHtml(formatShortDate(filtered[filtered.length - 1].dateKey)) + '</text>';
+
+    el.weightChartWrap.innerHTML =
+      '<svg class="weight-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Weight trend chart">' +
+      gridSvg +
+      '<path class="weight-area" d="' + areaPath + '"></path>' +
+      goalSvg +
+      '<path class="weight-line" d="' + linePath + '"></path>' +
+      dotsSvg +
+      xLabelsSvg +
+      '</svg>';
+  }
+
+  function renderWeight() {
+    var unit = state.settings.weightUnit === 'lb' ? 'lb' : 'kg';
+    var allAsc = getSortedWeightsAsc();
+    var goalKg = Number(state.settings.weightGoalKg);
+    var hasGoal = isFinite(goalKg) && goalKg > 0;
+
+    el.weightRangeTabs.querySelectorAll('button').forEach(function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-range') === weightRange);
+    });
+
+    if (allAsc.length > 0) {
+      var first = allAsc[0];
+      var latest = allAsc[allAsc.length - 1];
+      el.weightStatCurrent.textContent = Storage.formatWeight(latest.weightKg, unit);
+      el.weightStatChange.textContent = allAsc.length > 1
+        ? Storage.formatWeightDelta(latest.weightKg - first.weightKg, unit)
+        : '—';
+      if (hasGoal) {
+        var remaining = latest.weightKg - goalKg;
+        if (Math.abs(remaining) < 0.05) {
+          el.weightStatGoal.textContent = 'Reached!';
+          el.weightStatGoalLabel.textContent = 'Goal';
+        } else {
+          el.weightStatGoal.textContent = Storage.formatWeight(Math.abs(remaining), unit);
+          el.weightStatGoalLabel.textContent = remaining > 0 ? 'To lose' : 'Above goal';
+        }
+      } else {
+        el.weightStatGoal.textContent = '—';
+        el.weightStatGoalLabel.textContent = 'Set in Settings';
+      }
+    } else {
+      el.weightStatCurrent.textContent = '—';
+      el.weightStatChange.textContent = '—';
+      el.weightStatGoal.textContent = hasGoal ? Storage.formatWeight(goalKg, unit) : '—';
+      el.weightStatGoalLabel.textContent = hasGoal ? 'Target' : 'To goal';
+    }
+
+    renderWeightChartSVG(allAsc);
+
+    // Reverse chronological list with delta vs previous entry
+    el.weightList.innerHTML = '';
+    if (allAsc.length === 0) {
+      el.weightList.innerHTML =
+        '<div class="empty-state">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>' +
+        '<p>No weigh-ins logged yet</p>' +
+        '<small>Log your weight to start tracking progress over time.</small>' +
+        '</div>';
+      return;
+    }
+
+    for (var i = allAsc.length - 1; i >= 0; i--) {
+      var entry = allAsc[i];
+      var prev = i > 0 ? allAsc[i - 1] : null;
+      var deltaHtml = '';
+      if (prev) {
+        var deltaKg = entry.weightKg - prev.weightKg;
+        var deltaCls = deltaKg <= 0.01 ? 'macro-pill delta-down' : 'macro-pill delta-up';
+        deltaHtml = '<span class="' + deltaCls + '">' + escapeHtml(Storage.formatWeightDelta(deltaKg, unit)) + '</span>';
+      }
+      var notesHtml = entry.notes ? '<div class="list-card-notes">' + escapeHtml(entry.notes) + '</div>' : '';
+
+      var card = document.createElement('div');
+      card.className = 'list-card';
+      card.innerHTML =
+        '<div class="list-card-main">' +
+        '<div class="list-card-title">' + escapeHtml(Storage.formatWeight(entry.weightKg, unit)) + '</div>' +
+        '<div class="list-card-meta">' +
+        deltaHtml +
+        '<span>' + escapeHtml(Storage.parseDateKey(entry.dateKey).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</span>' +
+        '</div>' +
+        notesHtml +
+        '</div>' +
+        '<div class="list-card-actions">' +
+        '<button type="button" class="icon-btn edit-weight-btn" aria-label="Edit weigh-in" title="Edit">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg></button>' +
+        '<button type="button" class="icon-btn delete-weight-btn" aria-label="Delete weigh-in" title="Delete">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<polyline points="3 6 5 6 21 6"></polyline>' +
+        '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>' +
+        '<path d="M10 11v6"></path><path d="M14 11v6"></path>' +
+        '<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg></button>' +
+        '</div>';
+
+      (function (item) {
+        card.querySelector('.edit-weight-btn').addEventListener('click', function () {
+          openWeightModal(item);
+        });
+        card.querySelector('.delete-weight-btn').addEventListener('click', function () {
+          deleteWeight(item.id);
+        });
+      })(entry);
+
+      el.weightList.appendChild(card);
+    }
+  }
+
   // ---------- History View ----------
   function renderHistory() {
+    renderWeight();
     var fasts = state.fasts.slice().sort(function (a, b) {
       return b.endMs - a.endMs;
     });
@@ -1465,7 +1758,7 @@
       var fastType = f.protocolLabel || f.protocolId || 'Custom';
       card.innerHTML =
         '<div class="list-card-main">' +
-        '<div class="list-card-title">You have fasted for ' + escapeHtml(Storage.formatDurationShort(durMs)) + '</div>' +
+        '<div class="list-card-title">You fasted for ' + escapeHtml(Storage.formatDurationShort(durMs)) + '</div>' +
         '<div class="list-card-subtitle">Fast type: ' + escapeHtml(fastType) + '</div>' +
         '<div class="list-card-meta">' +
         '<span class="' + badgeClass + '">' + badgeLabel + '</span>' +
@@ -1795,6 +2088,12 @@
       ? Math.round(Storage.mlToOz(state.settings.waterGoalMl || 2500))
       : (state.settings.waterGoalMl || 2500);
     el.settingWaterGoal.step = wUnit === 'oz' ? '1' : '50';
+    var wtUnit = state.settings.weightUnit === 'lb' ? 'lb' : 'kg';
+    renderSegmentedActive(el.settingWeightUnit, wtUnit);
+    el.settingWeightGoalLabel.textContent = wtUnit === 'lb' ? 'Target weight (lb)' : 'Target weight (kg)';
+    el.settingWeightGoal.value = state.settings.weightGoalKg
+      ? (wtUnit === 'lb' ? Storage.kgToLb(state.settings.weightGoalKg).toFixed(1) : (Math.round(state.settings.weightGoalKg * 10) / 10).toFixed(1))
+      : '';
     el.infoRuntime.textContent = Platform.getRuntimeLabel();
     el.installPwaRow.hidden = !Platform.canPromptInstall();
   }
@@ -1826,9 +2125,16 @@
       }
       content = Storage.buildWaterCSV(state);
       filename = 'still-water-' + dateStamp + '.csv';
+    } else if (kind === 'weight') {
+      if (!Array.isArray(state.weights) || state.weights.length === 0) {
+        showToast('No weigh-ins to export yet');
+        return;
+      }
+      content = Storage.buildWeightsCSV(state);
+      filename = 'still-weight-' + dateStamp + '.csv';
     } else {
-      if (state.meals.length === 0 && state.fasts.length === 0 && (!Array.isArray(state.water) || state.water.length === 0)) {
-        showToast('Log a fast, meal, or water before exporting');
+      if (state.meals.length === 0 && state.fasts.length === 0 && (!Array.isArray(state.water) || state.water.length === 0) && (!Array.isArray(state.weights) || state.weights.length === 0)) {
+        showToast('Log a fast, meal, water, or weight before exporting');
         return;
       }
       content = Storage.buildCombinedCSV(state);
@@ -2255,6 +2561,54 @@
     // History
     el.historyExportBtn.addEventListener('click', function () { exportCSV('all'); });
     el.addPastFastBtn.addEventListener('click', function () { openPastFastModal(null); });
+    el.historySubtabs.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchHistoryTab(this.getAttribute('data-tab'));
+      });
+    });
+    el.addWeightBtn.addEventListener('click', function () { openWeightModal(null); });
+    el.weightRangeTabs.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        weightRange = this.getAttribute('data-range') || '30d';
+        renderWeight();
+      });
+    });
+    el.weightForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var val = Number(el.weightValueInput.value);
+      if (!isFinite(val) || val <= 0) return;
+      var unit = state.settings.weightUnit === 'lb' ? 'lb' : 'kg';
+      var kg = unit === 'lb' ? Storage.lbToKg(val) : Math.round(val * 100) / 100;
+      var dateKey = el.weightDateInput.value || Storage.toDateKey(Date.now());
+      var notes = el.weightNotesInput.value.trim();
+      var existingId = el.weightId.value;
+      if (!Array.isArray(state.weights)) state.weights = [];
+
+      if (existingId) {
+        for (var i = 0; i < state.weights.length; i++) {
+          if (state.weights[i].id === existingId) {
+            state.weights[i].weightKg = kg;
+            state.weights[i].dateKey = dateKey;
+            state.weights[i].notes = notes;
+            break;
+          }
+        }
+        showToast('Weigh-in updated');
+      } else {
+        state.weights.push({
+          id: Storage.generateId('wt'),
+          dateKey: dateKey,
+          timestampMs: Date.now(),
+          weightKg: kg,
+          notes: notes
+        });
+        showToast('Logged ' + Storage.formatWeight(kg, unit));
+      }
+      persist();
+      closeModal(el.weightModal);
+      Platform.haptic(10);
+      renderWeight();
+    });
 
     // Settings
     el.settingCustomHours.addEventListener('change', function () {
@@ -2322,6 +2676,29 @@
       syncCordovaAlarms();
       renderSettings();
       renderWater();
+    });
+
+    // Weight settings
+    el.settingWeightUnit.querySelectorAll('button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.settings.weightUnit = this.getAttribute('data-value') === 'lb' ? 'lb' : 'kg';
+        persist();
+        renderSettings();
+        renderWeight();
+      });
+    });
+    el.settingWeightGoal.addEventListener('change', function () {
+      var raw = this.value.trim();
+      if (raw === '') {
+        state.settings.weightGoalKg = null;
+      } else {
+        var val = Number(raw);
+        if (!isFinite(val) || val <= 0) state.settings.weightGoalKg = null;
+        else state.settings.weightGoalKg = state.settings.weightUnit === 'lb' ? Storage.lbToKg(val) : Math.round(val * 100) / 100;
+      }
+      persist();
+      renderSettings();
+      renderWeight();
     });
 
     // AI Scanner settings
@@ -2459,6 +2836,7 @@
     el.exportMealsCsvBtn.addEventListener('click', function () { exportCSV('meals'); });
     el.exportFastsCsvBtn.addEventListener('click', function () { exportCSV('fasts'); });
     el.exportWaterCsvBtn.addEventListener('click', function () { exportCSV('water'); });
+    el.exportWeightCsvBtn.addEventListener('click', function () { exportCSV('weight'); });
     el.exportJsonBtn.addEventListener('click', exportJSON);
     el.importJsonBtn.addEventListener('click', function () { el.importJsonInput.click(); });
     el.importJsonInput.addEventListener('change', function () {

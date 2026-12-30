@@ -18,7 +18,9 @@
         calorieGoal: null,
         proteinGoal: null,
         waterGoalMl: 2500,
-        waterUnit: 'ml' // 'ml' | 'oz'
+        waterUnit: 'ml', // 'ml' | 'oz'
+        weightUnit: 'kg', // 'kg' | 'lb'
+        weightGoalKg: null
       },
       schedule: {
         enabled: false,
@@ -51,8 +53,44 @@
       lastFastEndMs: null, // for showing current eating window timer
       fasts: [], // completed fasts: { id, startMs, endMs, targetHours, protocolId, protocolLabel, goalMet, notes }
       meals: [], // { id, dateKey, timeHHMM, timestampMs, name, calories, protein, notes }
-      water: []  // { id, dateKey, timeHHMM, timestampMs, amountMl }
+      water: [], // { id, dateKey, timeHHMM, timestampMs, amountMl }
+      weights: [] // { id, dateKey, timestampMs, weightKg, notes }
     };
+  }
+
+  function normalizeWeightList(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (w) {
+      return w && typeof w.dateKey === 'string' && typeof w.weightKg === 'number' && isFinite(w.weightKg) && w.weightKg > 0;
+    });
+  }
+
+  var LB_PER_KG = 2.20462;
+
+  function kgToLb(kg) {
+    return Math.round(Number(kg) * LB_PER_KG * 10) / 10;
+  }
+
+  function lbToKg(lb) {
+    return Math.round((Number(lb) / LB_PER_KG) * 100) / 100;
+  }
+
+  function formatWeight(weightKg, unit) {
+    var kg = Number(weightKg);
+    if (!isFinite(kg) || kg <= 0) return '—';
+    if (unit === 'lb') {
+      return kgToLb(kg).toFixed(1) + ' lb';
+    }
+    return (Math.round(kg * 10) / 10).toFixed(1) + ' kg';
+  }
+
+  function formatWeightDelta(deltaKg, unit) {
+    var d = Number(deltaKg);
+    if (!isFinite(d)) return '—';
+    var val = unit === 'lb' ? (d * LB_PER_KG) : d;
+    var rounded = Math.round(val * 10) / 10;
+    if (Math.abs(rounded) < 0.05) return '0.0 ' + (unit === 'lb' ? 'lb' : 'kg');
+    return (rounded > 0 ? '+' : '−') + Math.abs(rounded).toFixed(1) + ' ' + (unit === 'lb' ? 'lb' : 'kg');
   }
 
   function normalizeWaterList(raw) {
@@ -68,6 +106,9 @@
     merged.waterUnit = merged.waterUnit === 'oz' ? 'oz' : 'ml';
     var wg = Number(merged.waterGoalMl);
     merged.waterGoalMl = isFinite(wg) && wg > 0 ? Math.round(wg) : base.waterGoalMl;
+    merged.weightUnit = merged.weightUnit === 'lb' ? 'lb' : 'kg';
+    var wGoal = Number(merged.weightGoalKg);
+    merged.weightGoalKg = isFinite(wGoal) && wGoal > 0 ? Math.round(wGoal * 100) / 100 : null;
     return merged;
   }
 
@@ -181,7 +222,8 @@
         lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
         fasts: Array.isArray(parsed.fasts) ? parsed.fasts : [],
         meals: Array.isArray(parsed.meals) ? parsed.meals : [],
-        water: normalizeWaterList(parsed.water)
+        water: normalizeWaterList(parsed.water),
+        weights: normalizeWeightList(parsed.weights)
       };
     } catch (err) {
       return defaultState();
@@ -311,6 +353,7 @@
       'calories_kcal',
       'protein_g',
       'water_ml',
+      'weight_kg',
       'notes'
     ];
     var rows = [];
@@ -330,6 +373,7 @@
         f.targetHours != null ? f.targetHours : '',
         actualH,
         f.goalMet ? 'yes' : 'no',
+        '',
         '',
         '',
         '',
@@ -357,6 +401,7 @@
         m.calories != null && m.calories !== '' ? m.calories : '',
         m.protein != null && m.protein !== '' ? m.protein : '',
         '',
+        '',
         m.notes || ''
       ]);
     }
@@ -380,10 +425,52 @@
         '',
         '',
         Math.round(w.amountMl),
+        '',
         ''
       ]);
     }
 
+    var sortedWeights = (Array.isArray(state.weights) ? state.weights : []).slice().sort(function (a, b) {
+      if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? -1 : 1;
+      return (a.timestampMs || 0) - (b.timestampMs || 0);
+    });
+    for (var q = 0; q < sortedWeights.length; q++) {
+      var wt = sortedWeights[q];
+      rows.push([
+        'weight',
+        wt.dateKey || '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        Number(wt.weightKg).toFixed(2),
+        wt.notes || ''
+      ]);
+    }
+
+    return buildCSV(headers, rows);
+  }
+
+  function buildWeightsCSV(state) {
+    var headers = ['date', 'weight_kg', 'weight_lb', 'notes'];
+    var sorted = (Array.isArray(state.weights) ? state.weights : []).slice().sort(function (a, b) {
+      if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? -1 : 1;
+      return (a.timestampMs || 0) - (b.timestampMs || 0);
+    });
+    var rows = sorted.map(function (wt) {
+      return [
+        wt.dateKey || '',
+        Number(wt.weightKg).toFixed(2),
+        kgToLb(wt.weightKg).toFixed(1),
+        wt.notes || ''
+      ];
+    });
     return buildCSV(headers, rows);
   }
 
@@ -459,7 +546,8 @@
       meals: Array.isArray(parsed.meals) ? parsed.meals.filter(function (m) {
         return m && typeof m.name === 'string' && typeof m.dateKey === 'string';
       }) : [],
-      water: normalizeWaterList(parsed.water)
+      water: normalizeWaterList(parsed.water),
+      weights: normalizeWeightList(parsed.weights)
     };
   }
 
@@ -552,9 +640,14 @@
     buildMealsCSV: buildMealsCSV,
     buildFastsCSV: buildFastsCSV,
     buildWaterCSV: buildWaterCSV,
+    buildWeightsCSV: buildWeightsCSV,
     mlToOz: mlToOz,
     ozToMl: ozToMl,
     formatWaterAmount: formatWaterAmount,
+    kgToLb: kgToLb,
+    lbToKg: lbToKg,
+    formatWeight: formatWeight,
+    formatWeightDelta: formatWeightDelta,
     parseImportedJSON: parseImportedJSON,
     dateKeyTimeToMs: dateKeyTimeToMs,
     getNextScheduledStartMs: getNextScheduledStartMs,

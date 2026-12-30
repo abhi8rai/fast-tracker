@@ -257,7 +257,7 @@
         <div class="view-header">
           <div>
             <h1 class="view-title">History</h1>
-            <p class="view-subtitle">Completed fasts &amp; consistency</p>
+            <p class="view-subtitle" id="history-subtitle">Completed fasts &amp; consistency</p>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="history-export-btn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -269,48 +269,96 @@
           </button>
         </div>
 
-        <div class="quick-stats" style="margin-top:0;margin-bottom:14px;">
-          <div class="stat-card">
-            <div class="stat-value" id="hist-total">0</div>
-            <div class="stat-label">Total fasts</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value" id="hist-avg">0h</div>
-            <div class="stat-label">Avg length</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value" id="hist-longest">0h</div>
-            <div class="stat-label">Longest</div>
-          </div>
+        <div class="segmented history-subtabs" id="history-subtabs" role="tablist" aria-label="History view">
+          <button type="button" class="active" data-tab="fasting" role="tab" aria-selected="true">Fasting</button>
+          <button type="button" data-tab="weight" role="tab" aria-selected="false">Weight</button>
         </div>
 
-        <div class="water-hist-strip" id="hist-water-strip">
-          <span class="water-hist-label">7-day avg water</span>
-          <span class="water-hist-value" id="hist-water-avg">0 ml/day</span>
+        <!-- Fasting History Sub-panel -->
+        <div id="history-panel-fasting">
+          <div class="quick-stats" style="margin-top:0;margin-bottom:14px;">
+            <div class="stat-card">
+              <div class="stat-value" id="hist-total">0</div>
+              <div class="stat-label">Total fasts</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="hist-avg">0h</div>
+              <div class="stat-label">Avg length</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="hist-longest">0h</div>
+              <div class="stat-label">Longest</div>
+            </div>
+          </div>
+
+          <div class="water-hist-strip" id="hist-water-strip">
+            <span class="water-hist-label">7-day avg water</span>
+            <span class="water-hist-value" id="hist-water-avg">0 ml/day</span>
+          </div>
+
+          <button type="button" class="btn btn-primary fab-inline" id="add-past-fast-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Log past fast</span>
+          </button>
+
+          <div class="chart-card">
+            <div class="chart-header">
+              <span class="chart-title">Last 7 days</span>
+              <span class="chart-subtitle" id="chart-total-hours">0h total</span>
+            </div>
+            <div class="bar-chart" id="week-chart"></div>
+            <div class="chart-legend" aria-label="Chart legend">
+              <span>😊 Goal achieved</span>
+              <span>😕 Not achieved</span>
+              <span>⏳ In progress</span>
+            </div>
+          </div>
+
+          <div class="history-list" id="history-list"></div>
         </div>
 
-        <button type="button" class="btn btn-primary fab-inline" id="add-past-fast-btn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-          <span>Log past fast</span>
-        </button>
+        <!-- Weight Tracker Sub-panel -->
+        <div id="history-panel-weight" hidden>
+          <div class="quick-stats" style="margin-top:0;margin-bottom:14px;">
+            <div class="stat-card">
+              <div class="stat-value" id="weight-stat-current">—</div>
+              <div class="stat-label">Current</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="weight-stat-change">—</div>
+              <div class="stat-label">Total change</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-value" id="weight-stat-goal">—</div>
+              <div class="stat-label" id="weight-stat-goal-label">To goal</div>
+            </div>
+          </div>
 
-        <div class="chart-card">
-          <div class="chart-header">
-            <span class="chart-title">Last 7 days</span>
-            <span class="chart-subtitle" id="chart-total-hours">0h total</span>
+          <button type="button" class="btn btn-primary fab-inline" id="add-weight-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Log weight</span>
+          </button>
+
+          <div class="chart-card">
+            <div class="chart-header">
+              <span class="chart-title">Weight trend</span>
+              <div class="segmented range-tabs" id="weight-range-tabs">
+                <button type="button" data-range="7d">7d</button>
+                <button type="button" class="active" data-range="30d">30d</button>
+                <button type="button" data-range="all">All</button>
+              </div>
+            </div>
+            <div class="weight-chart-wrap" id="weight-chart-wrap"></div>
           </div>
-          <div class="bar-chart" id="week-chart"></div>
-          <div class="chart-legend" aria-label="Chart legend">
-            <span>😊 Goal achieved</span>
-            <span>😕 Not achieved</span>
-            <span>⏳ In progress</span>
-          </div>
+
+          <div class="history-list" id="weight-list"></div>
         </div>
-
-        <div class="history-list" id="history-list"></div>
       </section>
 
       <!-- SETTINGS VIEW -->
@@ -397,6 +445,23 @@
               <div class="setting-desc">Progress bar target on Timer &amp; Meals</div>
             </div>
             <input type="number" id="setting-water-goal" class="setting-input" min="1" step="50" value="2500">
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Weight unit</div>
+              <div class="setting-desc">Display in kilograms or pounds</div>
+            </div>
+            <div class="segmented" id="setting-weight-unit">
+              <button type="button" data-value="kg">kg</button>
+              <button type="button" data-value="lb">lb</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label" id="setting-weight-goal-label">Target weight (kg)</div>
+              <div class="setting-desc">Shows dashed goal line on trend graph</div>
+            </div>
+            <input type="number" id="setting-weight-goal" class="setting-input" min="1" step="0.1" placeholder="Optional">
           </div>
         </div>
 
@@ -559,10 +624,11 @@
             <div class="setting-desc">Stored only in your device's localStorage — export anytime.</div>
             <div class="export-actions">
               <button type="button" class="btn btn-primary btn-sm" id="export-all-csv-btn">Export All Data (CSV)</button>
-              <div class="export-row-grid export-row-3">
+              <div class="export-row-grid">
                 <button type="button" class="btn btn-outline btn-sm" id="export-meals-csv-btn">Meals CSV</button>
                 <button type="button" class="btn btn-outline btn-sm" id="export-fasts-csv-btn">Fasts CSV</button>
                 <button type="button" class="btn btn-outline btn-sm" id="export-water-csv-btn">Water CSV</button>
+                <button type="button" class="btn btn-outline btn-sm" id="export-weight-csv-btn">Weight CSV</button>
               </div>
             </div>
           </div>
@@ -761,6 +827,42 @@
           <button type="button" class="btn btn-primary" id="scan-save-meal-btn">Save meal</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Log / Edit Weight Modal -->
+  <div class="modal-backdrop" id="weight-modal" role="dialog" aria-modal="true" aria-labelledby="weight-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="weight-modal-title">Log weight</h2>
+        <button type="button" class="icon-btn" data-close-modal="weight-modal" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <form id="weight-form">
+        <input type="hidden" id="weight-id">
+        <div class="form-row">
+          <div class="form-field">
+            <label for="weight-value-input" id="weight-value-label">Weight (kg)</label>
+            <input type="number" id="weight-value-input" class="form-input" min="1" max="500" step="0.1" required inputmode="decimal" placeholder="e.g., 72.5">
+          </div>
+          <div class="form-field">
+            <label for="weight-date-input">Date</label>
+            <input type="date" id="weight-date-input" class="form-input" required>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="weight-notes-input">Note (optional)</label>
+          <input type="text" id="weight-notes-input" class="form-input" placeholder="e.g., Morning weigh-in" maxlength="200">
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="weight-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save weight</button>
+        </div>
+      </form>
     </div>
   </div>
 

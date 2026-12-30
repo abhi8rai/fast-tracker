@@ -1,0 +1,22 @@
+{
+  "appId": "com.still.fastingtracker",
+  "appName": "Still",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#F6F5F1",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "backgroundColor": "#F6F5F1",
+      "style": "LIGHT"
+    },
+    "LocalNotifications": {
+      "iconColor": "#2A6F68"
+    }
+  }
+}

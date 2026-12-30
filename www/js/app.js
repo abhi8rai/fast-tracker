@@ -1841,7 +1841,7 @@
       el.settingNotifStatus.textContent = 'Notifications not supported in this browser';
     } else if (perm === 'denied') {
       el.settingNotifStatus.textContent = 'Blocked — allow notifications in browser/app settings';
-    } else if (perm === 'cordova') {
+    } else if (perm === 'cordova' || perm === 'capacitor') {
       el.settingNotifStatus.textContent = notif.enabled ? 'Native Android reminders active' : 'Off';
     } else if (notif.enabled && perm === 'granted') {
       el.settingNotifStatus.textContent = 'Active — fast start, goals, stages & meals';
@@ -2143,7 +2143,7 @@
 
     Platform.exportTextFile(filename, content, 'text/csv;charset=utf-8;')
       .then(function (result) {
-        if (result && result.method === 'cordova-file') {
+        if (result && (result.method === 'cordova-file' || result.method === 'capacitor-file')) {
           showToast('Saved CSV to device storage');
         } else {
           showToast('Exported ' + filename);
@@ -3168,12 +3168,12 @@
         if (activeView === 'stages') renderStages();
       }
     });
-    document.addEventListener('resume', function () {
-      checkScheduledAutoStart();
-      checkDueNotifications();
-      if (activeView === 'stages') renderStages();
-      else renderTimer();
-    }, false);
+      Platform.bindAppResume(function () {
+        checkScheduledAutoStart();
+        checkDueNotifications();
+        if (activeView === 'stages') renderStages();
+        else renderTimer();
+      });
   }
 
   function startLoop() {
@@ -3215,6 +3215,12 @@
         return true;
       }
       return false;
+    });
+
+    Platform.bindNotificationTap(function (view) {
+      if (['timer', 'meals', 'stages', 'history', 'settings'].indexOf(view) !== -1) {
+        switchView(view);
+      }
     });
 
     // Route notification taps from Service Worker to the right view

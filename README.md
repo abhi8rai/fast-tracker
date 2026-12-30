@@ -49,7 +49,34 @@ python -m http.server 8080 --directory www
 
 Open `http://localhost:8080` in your browser. On mobile Chrome/Safari you can install it directly to your home screen ("Add to Home Screen" / "Install app").
 
-## Package as an Android App with Apache Cordova
+## Package as an Android App with Capacitor (Recommended)
+
+The repository is pre-configured with **Capacitor** (`capacitor.config.json`) and an `android/` project containing all 6 native plugins:
+
+- `@capacitor/app` (hardware back button & app resume)
+- `@capacitor/status-bar` (light/dark status bar color sync)
+- `@capacitor/haptics` (tactile feedback)
+- `@capacitor/local-notifications` (real OS-level scheduled alarms for fast start, goal achieved, stage milestones, meal reminder, and hydration)
+- `@capacitor/filesystem` + `@capacitor/share` (native Android share sheet for CSV & JSON exports)
+
+### After updating anything in `www/`
+```powershell
+cd C:\Users\Lenovo\.gemini\antigravity\scratch\fasting-tracker
+npx cap sync android
+```
+
+### Build / Run in Android Studio
+1. Make sure `ANDROID_HOME` points to the SDK **root** (e.g., `C:\Users\Lenovo\AppData\Local\Android\Sdk`, not a `\sources\android-34` subfolder).
+2. Open the Android project:
+   ```powershell
+   npx cap open android
+   ```
+3. Wait for Gradle sync to finish, then click **Run** (or **Build → Build Bundle(s) / APK(s) → Build APK(s)**).
+
+### Future Health Connect (Android) / Apple Health (iOS)
+`www/js/platform.js` already includes stub adapter methods (`isHealthAvailable`, `requestHealthPermission`, `readStepsForRange`). To add direct OS health sync later, install a Capacitor Health Connect / HealthKit plugin and wire those three functions — no UI rewrite needed.
+
+## Package as an Android App with Apache Cordova (Legacy Alternative)
 
 1. **Install prerequisites**: Node.js, Android Studio (SDK + build tools), Java JDK 17, and Cordova CLI:
    ```bash

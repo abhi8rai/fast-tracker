@@ -1,0 +1,15 @@
+node_modules/
+*.log
+.DS_Store
+
+# Android / Gradle generated artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.idea/
+
+# Legacy Cordova directories (if used)
+platforms/
+plugins/

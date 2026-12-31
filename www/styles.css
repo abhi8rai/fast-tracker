@@ -1900,6 +1900,20 @@ body.mode-fasting .status-dot {
   font-weight: 700;
 }
 
+.week-chart-wrap {
+  width: 100%;
+  min-height: 158px;
+}
+
+.week-mood {
+  font-size: 13px;
+}
+
+.week-mood-empty {
+  fill: var(--text-faint);
+  font-weight: 700;
+}
+
 .chart-legend {
   display: flex;
   flex-wrap: wrap;

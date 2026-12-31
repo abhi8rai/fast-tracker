@@ -1718,21 +1718,78 @@
       });
     }
 
-    el.chartTotalHours.textContent = (Math.round(weekTotalHours * 10) / 10) + 'h total';
-    el.weekChart.innerHTML = '';
-    dayBuckets.forEach(function (bucket) {
-      var col = document.createElement('div');
-      col.className = 'bar-col';
-      var pct = Math.min(100, (bucket.hours / maxHours) * 100);
-      var hText = bucket.hours >= 0.5 ? Math.round(bucket.hours) + 'h' : '';
-      var moodClass = 'bar-mood' + (bucket.mood === 'none' ? ' bar-mood-empty' : '');
-      col.innerHTML =
-        '<span class="' + moodClass + '" role="img" aria-label="' + escapeHtml(bucket.moodLabel) + '" title="' + escapeHtml(bucket.moodLabel) + '">' + bucket.moodEmoji + '</span>' +
-        '<span class="bar-value">' + escapeHtml(hText) + '</span>' +
-        '<div class="bar-track"><div class="bar-fill' + (bucket.isToday ? ' today' : '') + '" style="height:' + pct.toFixed(1) + '%;"></div></div>' +
-        '<span class="bar-day">' + escapeHtml(bucket.label) + '</span>';
-      el.weekChart.appendChild(col);
+    var avgHours7 = weekTotalHours / 7;
+    var fmtH = function (h) {
+      var r = Math.round(h * 10) / 10;
+      return (Number.isInteger(r) ? String(r) : String(r)) + 'h';
+    };
+    el.chartTotalHours.textContent = 'Avg ' + fmtH(avgHours7) + '/day · ' + fmtH(weekTotalHours) + ' total';
+
+    // Smooth curved SVG line chart (monotone horizontal-tangent cubic Bezier — never overshoots below 0)
+    var W = 336;
+    var H = 166;
+    var padL = 22;
+    var padR = 22;
+    var padT = 38;
+    var padB = 26;
+    var plotW = W - padL - padR;
+    var plotH = H - padT - padB;
+    var xAt = function (i) {
+      return padL + (i / (dayBuckets.length - 1)) * plotW;
+    };
+    var yAt = function (h) {
+      var ratio = maxHours > 0 ? Math.max(0, Math.min(1, h / maxHours)) : 0;
+      return padT + (1 - ratio) * plotH;
+    };
+
+    var pts = dayBuckets.map(function (bucket, i) {
+      return { x: xAt(i), y: yAt(bucket.hours), bucket: bucket };
     });
+
+    var curvePath = pts.map(function (p, i) {
+      if (i === 0) return 'M' + p.x.toFixed(1) + ' ' + p.y.toFixed(1);
+      var prev = pts[i - 1];
+      var cx = (prev.x + p.x) / 2;
+      return 'C' + cx.toFixed(1) + ' ' + prev.y.toFixed(1) + ', ' +
+        cx.toFixed(1) + ' ' + p.y.toFixed(1) + ', ' +
+        p.x.toFixed(1) + ' ' + p.y.toFixed(1);
+    }).join(' ');
+
+    var baseY = (padT + plotH).toFixed(1);
+    var areaPath = curvePath +
+      ' L' + pts[pts.length - 1].x.toFixed(1) + ' ' + baseY +
+      ' L' + pts[0].x.toFixed(1) + ' ' + baseY + ' Z';
+
+    var gridSvg =
+      '<line class="weight-grid-line" x1="' + padL + '" y1="' + padT + '" x2="' + (W - padR) + '" y2="' + padT + '"></line>' +
+      '<line class="weight-grid-line" x1="' + padL + '" y1="' + (padT + plotH / 2).toFixed(1) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH / 2).toFixed(1) + '"></line>' +
+      '<line class="weight-grid-line" x1="' + padL + '" y1="' + baseY + '" x2="' + (W - padR) + '" y2="' + baseY + '"></line>';
+
+    var nodesSvg = pts.map(function (p) {
+      var b = p.bucket;
+      var hText = b.hours >= 0.5 ? Math.round(b.hours) + 'h' : '';
+      var dotCls = b.isToday ? 'weight-dot weight-dot-latest' : 'weight-dot';
+      var valY = Math.max(padT - 6, p.y - 10);
+      var moodFill = b.mood === 'none' ? ' class="week-mood week-mood-empty"' : ' class="week-mood"';
+      return (
+        '<text' + moodFill + ' x="' + p.x.toFixed(1) + '" y="16" text-anchor="middle">' +
+          '<title>' + escapeHtml(b.moodLabel) + '</title>' + b.moodEmoji +
+        '</text>' +
+        (hText ? '<text class="weight-axis-label" x="' + p.x.toFixed(1) + '" y="' + valY.toFixed(1) + '" text-anchor="middle">' + escapeHtml(hText) + '</text>' : '') +
+        '<circle class="' + dotCls + '" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + (b.isToday ? 4.5 : 3.5) + '">' +
+          '<title>' + escapeHtml(b.label + ': ' + fmtH(b.hours) + ' (' + b.moodLabel + ')') + '</title>' +
+        '</circle>' +
+        '<text class="weight-axis-label" x="' + p.x.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + escapeHtml(b.label) + '</text>'
+      );
+    }).join('');
+
+    el.weekChart.innerHTML =
+      '<svg class="weight-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Last 7 days fasting hours curve chart">' +
+      gridSvg +
+      '<path class="weight-area" d="' + areaPath + '"></path>' +
+      '<path class="weight-line" d="' + curvePath + '"></path>' +
+      nodesSvg +
+      '</svg>';
 
     // History list
     el.historyList.innerHTML = '';

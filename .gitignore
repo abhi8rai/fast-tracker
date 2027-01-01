@@ -9,7 +9,3 @@ android/app/build/
 android/local.properties
 android/captures/
 android/.idea/
-
-# Legacy Cordova directories (if used)
-platforms/
-plugins/

@@ -1,6 +1,6 @@
 /**
  * Still — Clean, ad-free intermittent fasting & meal tracker.
- * Classic script architecture for seamless Web/PWA and Cordova WebView support.
+ * Classic script architecture for seamless Web/PWA and Capacitor WebView support.
  */
 (function (global) {
   'use strict';
@@ -480,7 +480,7 @@
     state.schedule.lastTriggeredDateKey = due.dateKey;
     persist();
     lastTimerLayoutKey = '';
-    syncCordovaAlarms();
+    syncNativeAlarms();
     renderProtocols();
     renderTimer();
     renderSettings();
@@ -503,6 +503,7 @@
       state.activeFast.protocolId = proto.id;
       state.activeFast.protocolLabel = proto.label;
       state.activeFast.targetHours = proto.fastHours;
+      syncNativeAlarms();
       showToast('Target updated to ' + proto.label + ' (' + Protocols.formatHoursCompact(proto.fastHours) + 'h)');
     }
     persist();
@@ -748,51 +749,48 @@
         }
         el.stageNote.hidden = true;
       } else {
-        el.body.classList.add('mode-ready');
-        setRingProgress(0);
-        el.timerStatusText.textContent = 'Ready';
-        el.timerClock.textContent = Storage.formatClockHMS(proto.fastHours * 3600000);
-        el.timerSublabel.textContent = proto.label + ' · ' + proto.name;
-        el.timerStageBtn.hidden = false;
-        el.timerStage.textContent = 'View fasting stages';
-        el.stageNote.hidden = true;
+        renderReadyState(proto);
       }
     } else {
-      el.body.classList.add('mode-ready');
-      setRingProgress(0);
-      el.timerStatusText.textContent = 'Ready';
-      el.timerClock.textContent = Storage.formatClockHMS(proto.fastHours * 3600000);
-      el.timerSublabel.textContent = proto.label + ' · ' + proto.name;
-      el.timerStageBtn.hidden = false;
-      el.timerStage.textContent = 'View fasting stages';
-
-      var readyLayoutKey = 'ready:' + proto.id + ':' + proto.fastHours + ':' + proto.eatHours;
-      if (lastTimerLayoutKey !== readyLayoutKey) {
-        lastTimerLayoutKey = readyLayoutKey;
-        el.metaLeftLabel.textContent = 'Fasting goal';
-        el.metaLeftValue.textContent = Protocols.formatHoursCompact(proto.fastHours) + ' hours';
-        el.metaRightLabel.textContent = 'Eating window';
-        el.metaRightValue.textContent = proto.eatHours > 0 ? Protocols.formatHoursCompact(proto.eatHours) + ' hours' : '—';
-
-        el.primaryTimerBtn.textContent = 'Start Fast';
-
-        el.secondaryTimerActions.innerHTML = '';
-        var mealBtn = document.createElement('button');
-        mealBtn.type = 'button';
-        mealBtn.className = 'btn btn-secondary btn-sm';
-        mealBtn.textContent = 'Log a meal';
-        mealBtn.addEventListener('click', function () {
-          selectedMealDate = Storage.toDateKey(Date.now());
-          openMealModal(null);
-        });
-        el.secondaryTimerActions.appendChild(mealBtn);
-      }
-
-      el.stageNote.hidden = true;
+      renderReadyState(proto);
     }
 
     renderQuickStats();
     renderWater();
+  }
+
+  function renderReadyState(proto) {
+    el.body.classList.add('mode-ready');
+    setRingProgress(0);
+    el.timerStatusText.textContent = 'Ready';
+    el.timerClock.textContent = Storage.formatClockHMS(proto.fastHours * 3600000);
+    el.timerSublabel.textContent = proto.label + ' · ' + proto.name;
+    el.timerStageBtn.hidden = false;
+    el.timerStage.textContent = 'View fasting stages';
+
+    var readyLayoutKey = 'ready:' + proto.id + ':' + proto.fastHours + ':' + proto.eatHours;
+    if (lastTimerLayoutKey !== readyLayoutKey) {
+      lastTimerLayoutKey = readyLayoutKey;
+      el.metaLeftLabel.textContent = 'Fasting goal';
+      el.metaLeftValue.textContent = Protocols.formatHoursCompact(proto.fastHours) + ' hours';
+      el.metaRightLabel.textContent = 'Eating window';
+      el.metaRightValue.textContent = proto.eatHours > 0 ? Protocols.formatHoursCompact(proto.eatHours) + ' hours' : '—';
+
+      el.primaryTimerBtn.textContent = 'Start Fast';
+
+      el.secondaryTimerActions.innerHTML = '';
+      var mealBtn = document.createElement('button');
+      mealBtn.type = 'button';
+      mealBtn.className = 'btn btn-secondary btn-sm';
+      mealBtn.textContent = 'Log a meal';
+      mealBtn.addEventListener('click', function () {
+        selectedMealDate = Storage.toDateKey(Date.now());
+        openMealModal(null);
+      });
+      el.secondaryTimerActions.appendChild(mealBtn);
+    }
+
+    el.stageNote.hidden = true;
   }
 
   // ---------- Water Tracker ----------
@@ -833,7 +831,7 @@
     };
     state.water.push(entry);
     persist();
-    syncCordovaAlarms();
+    syncNativeAlarms();
     Platform.haptic(10);
     renderWater();
     showToast('Added ' + Storage.formatWaterAmount(ml, state.settings.waterUnit), 'Undo', function () {
@@ -856,13 +854,13 @@
     if (idx === -1) return;
     var removed = state.water.splice(idx, 1)[0];
     persist();
-    syncCordovaAlarms();
+    syncNativeAlarms();
     renderWater();
     if (!silent) {
       showToast('Removed ' + Storage.formatWaterAmount(removed.amountMl, state.settings.waterUnit), 'Undo', function () {
         state.water.push(removed);
         persist();
-        syncCordovaAlarms();
+        syncNativeAlarms();
         renderWater();
       });
     }
@@ -1094,7 +1092,7 @@
       protocolLabel: proto.label
     };
     persist();
-    syncCordovaAlarms();
+    syncNativeAlarms();
     lastTimerLayoutKey = '';
     Platform.haptic(15);
     renderProtocols();
@@ -1898,7 +1896,7 @@
       el.settingNotifStatus.textContent = 'Notifications not supported in this browser';
     } else if (perm === 'denied') {
       el.settingNotifStatus.textContent = 'Blocked — allow notifications in browser/app settings';
-    } else if (perm === 'cordova' || perm === 'capacitor') {
+    } else if (perm === 'capacitor') {
       el.settingNotifStatus.textContent = notif.enabled ? 'Native Android reminders active' : 'Off';
     } else if (notif.enabled && perm === 'granted') {
       el.settingNotifStatus.textContent = 'Active — fast start, goals, stages & meals';
@@ -2027,7 +2025,7 @@
     return alarms;
   }
 
-  function syncCordovaAlarms() {
+  function syncNativeAlarms() {
     Platform.syncNativeScheduledNotifications(buildUpcomingAlarms());
   }
 
@@ -2200,7 +2198,7 @@
 
     Platform.exportTextFile(filename, content, 'text/csv;charset=utf-8;')
       .then(function (result) {
-        if (result && (result.method === 'cordova-file' || result.method === 'capacitor-file')) {
+        if (result && result.method === 'capacitor-file') {
           showToast('Saved CSV to device storage');
         } else {
           showToast('Exported ' + filename);
@@ -2564,9 +2562,12 @@
         return;
       }
       state.ai.apiKey = k;
+      state.ai.resolvedModel = '';
+      state.ai.availableModels = [];
       persist();
       renderAISettings();
       updateScanKeyWarning();
+      refreshAIModels(true);
       showToast('API key saved locally');
     });
     el.scanOpenAiSettingsBtn.addEventListener('click', function () {
@@ -2679,6 +2680,7 @@
         var proto = Protocols.getProtocol('custom', h);
         state.activeFast.targetHours = h;
         state.activeFast.protocolLabel = proto.label;
+        syncNativeAlarms();
       }
       persist();
       renderProtocols();
@@ -2730,7 +2732,7 @@
       if (!isFinite(val) || val <= 0) val = state.settings.waterUnit === 'oz' ? 85 : 2500;
       state.settings.waterGoalMl = state.settings.waterUnit === 'oz' ? Storage.ozToMl(val) : Math.round(val);
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
       renderSettings();
       renderWater();
     });
@@ -2799,16 +2801,16 @@
       if (!wantsOn) {
         state.notifications.enabled = false;
         persist();
-        syncCordovaAlarms();
+        syncNativeAlarms();
         renderNotificationSettings();
         showToast('Fast reminders turned off');
         return;
       }
       Platform.requestNotificationPermission().then(function (perm) {
-        if (perm === 'granted' || perm === 'cordova') {
+        if (perm === 'granted') {
           state.notifications.enabled = true;
           persist();
-          syncCordovaAlarms();
+          syncNativeAlarms();
           renderNotificationSettings();
           showToast('Fast reminders enabled');
         } else {
@@ -2825,53 +2827,53 @@
     el.settingNotifFastStart.addEventListener('change', function () {
       state.notifications.notifyFastStart = this.checked;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.settingNotifFastEnd.addEventListener('change', function () {
       state.notifications.notifyFastEnd = this.checked;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.settingNotifStages.addEventListener('change', function () {
       state.notifications.notifyStages = this.checked;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.settingNotifMeals.addEventListener('change', function () {
       state.notifications.notifyMeals = this.checked;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.settingNotifMealTime.addEventListener('change', function () {
       if (this.value) {
         state.notifications.mealReminderTimeHHMM = this.value;
         persist();
-        syncCordovaAlarms();
+        syncNativeAlarms();
       }
     });
     el.settingNotifWater.addEventListener('change', function () {
       state.notifications.notifyWater = this.checked;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.settingNotifWaterInterval.addEventListener('change', function () {
       state.notifications.waterIntervalHours = Number(this.value) || 2;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.settingNotifBeforeStart.addEventListener('change', function () {
       state.notifications.beforeStartMin = Number(this.value) || 0;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.settingNotifBeforeEnd.addEventListener('change', function () {
       state.notifications.beforeEndMin = Number(this.value) || 0;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
     });
     el.testNotifBtn.addEventListener('click', function () {
       Platform.requestNotificationPermission().then(function (perm) {
-        if (perm !== 'granted' && perm !== 'cordova') {
+        if (perm !== 'granted') {
           renderNotificationSettings();
           showToast(perm === 'unsupported'
             ? 'Notifications not supported in this browser'
@@ -3028,7 +3030,7 @@
       persist();
       closeModal(el.scheduleModal);
       lastTimerLayoutKey = '';
-      syncCordovaAlarms();
+      syncNativeAlarms();
       renderScheduleStatus();
       renderTimer();
       if (enabled) {
@@ -3108,7 +3110,7 @@
       }
       state.activeFast.startMs = ms;
       persist();
-      syncCordovaAlarms();
+      syncNativeAlarms();
       closeModal(el.fastTimeModal);
       renderTimer();
       showToast('Start time updated');
@@ -3139,7 +3141,7 @@
       state.activeFast = null;
       persist();
       lastTimerLayoutKey = '';
-      syncCordovaAlarms();
+      syncNativeAlarms();
       closeModal(el.endFastModal);
       Platform.haptic(25);
       renderProtocols();
@@ -3152,7 +3154,7 @@
       state.activeFast = null;
       persist();
       lastTimerLayoutKey = '';
-      syncCordovaAlarms();
+      syncNativeAlarms();
       closeModal(el.endFastModal);
       renderProtocols();
       renderTimer();
@@ -3225,12 +3227,12 @@
         if (activeView === 'stages') renderStages();
       }
     });
-      Platform.bindAppResume(function () {
-        checkScheduledAutoStart();
-        checkDueNotifications();
-        if (activeView === 'stages') renderStages();
-        else renderTimer();
-      });
+    Platform.bindAppResume(function () {
+      checkScheduledAutoStart();
+      checkDueNotifications();
+      if (activeView === 'stages') renderStages();
+      else renderTimer();
+    });
   }
 
   function startLoop() {
@@ -3249,7 +3251,7 @@
     bindEvents();
     checkScheduledAutoStart();
     checkDueNotifications();
-    syncCordovaAlarms();
+    syncNativeAlarms();
     renderProtocols();
     renderTimer();
     renderMeals();

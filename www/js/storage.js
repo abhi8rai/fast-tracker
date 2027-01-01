@@ -126,7 +126,7 @@
     var ml = Math.max(0, Number(amountMl) || 0);
     if (unit === 'oz') {
       var oz = mlToOz(ml);
-      return (Number.isInteger(oz) ? String(oz) : String(oz)) + ' oz';
+      return String(oz) + ' oz';
     }
     return Math.round(ml).toLocaleString() + ' ml';
   }

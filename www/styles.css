@@ -956,10 +956,6 @@ body.mode-fasting .status-dot {
   font-variant-numeric: tabular-nums;
 }
 
-.export-row-3 {
-  grid-template-columns: repeat(3, 1fr);
-}
-
 /* History sub-tabs & Weight tracker */
 .history-subtabs {
   display: grid;
@@ -2289,8 +2285,7 @@ textarea.form-input {
   .summary-card {
     padding: 11px 8px;
   }
-  .export-row-grid,
-  .export-row-3 {
+  .export-row-grid {
     grid-template-columns: 1fr;
   }
 }

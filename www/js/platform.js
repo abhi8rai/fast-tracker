@@ -1,5 +1,5 @@
 /**
- * Platform abstraction for Web/PWA, Capacitor (Android/iOS), and Apache Cordova.
+ * Platform abstraction for Web/PWA and Capacitor (Android/iOS).
  * Keeps native plugin APIs cleanly isolated and prevents Service Worker issues in WebViews.
  */
 (function (global) {
@@ -7,7 +7,6 @@
 
   var deferredInstallPrompt = null;
   var installChangeCallbacks = [];
-  var capNotifPermCache = 'default';
 
   function getCapPlugin(name) {
     if (global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins[name]) {
@@ -24,12 +23,8 @@
     );
   }
 
-  function isCordova() {
-    return !isCapacitor() && (Boolean(global.cordova) || global.location.protocol === 'file:');
-  }
-
   function isNative() {
-    return isCapacitor() || isCordova();
+    return isCapacitor() || global.location.protocol === 'file:';
   }
 
   function isStandalonePWA() {
@@ -45,9 +40,6 @@
         ? global.Capacitor.getPlatform()
         : 'native';
       return 'Capacitor (' + capPlatform + ')';
-    }
-    if (global.cordova && global.cordova.platformId) {
-      return 'Cordova (' + global.cordova.platformId + ')';
     }
     if (global.location.protocol === 'file:') {
       return 'Local WebView';
@@ -66,24 +58,7 @@
       callback();
     }
 
-    if (isCapacitor()) {
-      var localNotif = getCapPlugin('LocalNotifications');
-      if (localNotif && typeof localNotif.checkPermissions === 'function') {
-        localNotif.checkPermissions()
-          .then(function (res) {
-            if (res && res.display) capNotifPermCache = res.display;
-          })
-          .catch(function () {});
-      }
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', run, { once: true });
-      } else {
-        run();
-      }
-    } else if (global.cordova) {
-      document.addEventListener('deviceready', run, false);
-      setTimeout(run, 1500);
-    } else if (document.readyState === 'loading') {
+    if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', run, { once: true });
     } else {
       run();
@@ -93,7 +68,7 @@
   function registerServiceWorker(onStatusChange) {
     if (isNative()) {
       if (onStatusChange) {
-        onStatusChange(isCapacitor() ? 'Bundled offline (Capacitor)' : 'Bundled offline (Cordova/local)');
+        onStatusChange(isCapacitor() ? 'Bundled offline (Capacitor)' : 'Bundled offline (local)');
       }
       return;
     }
@@ -165,24 +140,14 @@
   }
 
   function bindBackButton(handler) {
-    if (isCapacitor()) {
-      var CapApp = getCapPlugin('App');
-      if (CapApp && typeof CapApp.addListener === 'function') {
-        CapApp.addListener('backButton', function () {
-          if (handler && handler() === true) return;
-          if (typeof CapApp.exitApp === 'function') CapApp.exitApp();
-        });
-      }
-      return;
+    if (!isCapacitor()) return;
+    var CapApp = getCapPlugin('App');
+    if (CapApp && typeof CapApp.addListener === 'function') {
+      CapApp.addListener('backButton', function () {
+        if (handler && handler() === true) return;
+        if (typeof CapApp.exitApp === 'function') CapApp.exitApp();
+      });
     }
-    if (!global.cordova) return;
-    document.addEventListener('backbutton', function (event) {
-      if (handler && handler() === true) {
-        event.preventDefault();
-      } else if (navigator.app && typeof navigator.app.exitApp === 'function') {
-        navigator.app.exitApp();
-      }
-    }, false);
   }
 
   function bindAppResume(handler) {
@@ -231,20 +196,6 @@
           // Ignore plugin differences
         }
       }
-      return;
-    }
-
-    if (global.StatusBar) {
-      try {
-        global.StatusBar.backgroundColorByHexString(bgHex);
-        if (isDark && typeof global.StatusBar.styleLightContent === 'function') {
-          global.StatusBar.styleLightContent();
-        } else if (!isDark && typeof global.StatusBar.styleDefault === 'function') {
-          global.StatusBar.styleDefault();
-        }
-      } catch (err) {
-        // Ignore plugin differences
-      }
     }
   }
 
@@ -268,8 +219,8 @@
   }
 
   /**
-   * Downloads a text file (CSV / JSON) on Web, with native Capacitor Filesystem + Share
-   * sheet (and Cordova File fallback).
+   * Downloads a text file (CSV / JSON) on Web, or uses Capacitor Filesystem + Share
+   * sheet on native Android/iOS.
    */
   function exportTextFile(filename, content, mimeType) {
     var type = mimeType || 'text/csv;charset=utf-8;';
@@ -302,36 +253,6 @@
       }
     }
 
-    // Cordova file save path
-    if (global.cordova && global.resolveLocalFileSystemURL && global.cordova.file) {
-      return new Promise(function (resolve, reject) {
-        var dir = global.cordova.file.externalDataDirectory || global.cordova.file.dataDirectory;
-        global.resolveLocalFileSystemURL(dir, function (dirEntry) {
-          dirEntry.getFile(filename, { create: true, exclusive: false }, function (fileEntry) {
-            fileEntry.createWriter(function (writer) {
-              writer.onwriteend = function () {
-                if (global.plugins && global.plugins.socialsharing) {
-                  global.plugins.socialsharing.shareWithOptions({
-                    files: [fileEntry.nativeURL],
-                    subject: filename
-                  }, function () {
-                    resolve({ method: 'cordova-share', path: fileEntry.nativeURL });
-                  }, function () {
-                    resolve({ method: 'cordova-file', path: fileEntry.nativeURL });
-                  });
-                } else {
-                  resolve({ method: 'cordova-file', path: fileEntry.nativeURL });
-                }
-              };
-              writer.onerror = function (err) { reject(err); };
-              var blob = new Blob([content], { type: type });
-              writer.write(blob);
-            }, reject);
-          }, reject);
-        }, reject);
-      });
-    }
-
     // Standard Web / PWA download
     try {
       var blob = new Blob([content], { type: type });
@@ -352,22 +273,12 @@
     }
   }
 
-  function hasCordovaLocalNotifications() {
-    return Boolean(
-      global.cordova &&
-      global.cordova.plugins &&
-      global.cordova.plugins.notification &&
-      global.cordova.plugins.notification.local
-    );
-  }
-
   function hasCapacitorLocalNotifications() {
     return isCapacitor() && Boolean(getCapPlugin('LocalNotifications'));
   }
 
   function getNotificationPermission() {
     if (hasCapacitorLocalNotifications()) return 'capacitor';
-    if (hasCordovaLocalNotifications()) return 'cordova';
     if (!('Notification' in global)) return 'unsupported';
     return Notification.permission;
   }
@@ -378,23 +289,11 @@
       return localNotif.requestPermissions()
         .then(function (res) {
           var status = res && res.display ? res.display : 'denied';
-          capNotifPermCache = status;
           return status === 'granted' ? 'granted' : 'denied';
         })
         .catch(function () {
           return 'denied';
         });
-    }
-    if (hasCordovaLocalNotifications()) {
-      return new Promise(function (resolve) {
-        try {
-          global.cordova.plugins.notification.local.requestPermission(function (granted) {
-            resolve(granted ? 'granted' : 'denied');
-          });
-        } catch (err) {
-          resolve('granted');
-        }
-      });
     }
     if (!('Notification' in global)) return Promise.resolve('unsupported');
     if (Notification.permission === 'granted') return Promise.resolve('granted');
@@ -422,21 +321,6 @@
             schedule: { at: new Date(Date.now() + 250) }
           }]
         }).then(function () { return true; }).catch(function () { return false; });
-      } catch (err) {
-        return Promise.resolve(false);
-      }
-    }
-
-    if (hasCordovaLocalNotifications()) {
-      try {
-        global.cordova.plugins.notification.local.schedule({
-          id: Math.floor(Math.random() * 100000) + 1000,
-          title: title,
-          text: body,
-          data: { view: targetView || 'timer' },
-          foreground: true
-        });
-        return Promise.resolve(true);
       } catch (err) {
         return Promise.resolve(false);
       }
@@ -483,45 +367,21 @@
   }
 
   /**
-   * Schedules OS-level local alarms in Capacitor Android/iOS or Cordova Android.
+   * Schedules OS-level local alarms in Capacitor Android/iOS.
    * No-op on standard Web/PWA.
    */
   function syncNativeScheduledNotifications(items) {
-    if (hasCapacitorLocalNotifications()) {
-      var localNotif = getCapPlugin('LocalNotifications');
-      localNotif.getPending()
-        .then(function (pending) {
-          var existing = pending && Array.isArray(pending.notifications) ? pending.notifications : [];
-          if (existing.length > 0) {
-            return localNotif.cancel({ notifications: existing.map(function (n) { return { id: n.id }; }) });
-          }
-        })
-        .catch(function () {})
-        .then(function () {
-          if (!Array.isArray(items) || items.length === 0) return;
-          var futureItems = items
-            .filter(function (it) { return it && typeof it.atMs === 'number' && it.atMs > Date.now() + 2000; })
-            .map(function (it, idx) {
-              return {
-                id: it.id || (idx + 1),
-                title: it.title,
-                body: it.body,
-                extra: { view: it.view || 'timer' },
-                schedule: { at: new Date(it.atMs), allowWhileIdle: true }
-              };
-            });
-          if (futureItems.length > 0) {
-            return localNotif.schedule({ notifications: futureItems });
-          }
-        })
-        .catch(function () {});
-      return;
-    }
-
-    if (!hasCordovaLocalNotifications()) return;
-    try {
-      var local = global.cordova.plugins.notification.local;
-      local.cancelAll(function () {
+    if (!hasCapacitorLocalNotifications()) return;
+    var localNotif = getCapPlugin('LocalNotifications');
+    localNotif.getPending()
+      .then(function (pending) {
+        var existing = pending && Array.isArray(pending.notifications) ? pending.notifications : [];
+        if (existing.length > 0) {
+          return localNotif.cancel({ notifications: existing.map(function (n) { return { id: n.id }; }) });
+        }
+      })
+      .catch(function () {})
+      .then(function () {
         if (!Array.isArray(items) || items.length === 0) return;
         var futureItems = items
           .filter(function (it) { return it && typeof it.atMs === 'number' && it.atMs > Date.now() + 2000; })
@@ -529,16 +389,16 @@
             return {
               id: it.id || (idx + 1),
               title: it.title,
-              text: it.body,
-              trigger: { at: new Date(it.atMs) },
-              foreground: true
+              body: it.body,
+              extra: { view: it.view || 'timer' },
+              schedule: { at: new Date(it.atMs), allowWhileIdle: true }
             };
           });
-        if (futureItems.length > 0) local.schedule(futureItems);
-      });
-    } catch (err) {
-      // Ignore plugin differences
-    }
+        if (futureItems.length > 0) {
+          return localNotif.schedule({ notifications: futureItems });
+        }
+      })
+      .catch(function () {});
   }
 
   // Health Connect / Apple HealthKit adapter stubs (wire Capacitor health plugin when added)
@@ -556,7 +416,6 @@
 
   global.StillPlatform = {
     isCapacitor: isCapacitor,
-    isCordova: isCordova,
     isNative: isNative,
     isStandalonePWA: isStandalonePWA,
     getRuntimeLabel: getRuntimeLabel,

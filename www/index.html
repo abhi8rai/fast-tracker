@@ -613,7 +613,7 @@
             <button type="button" class="btn btn-outline btn-sm" id="test-notif-btn">Send test</button>
           </div>
           <div class="setting-row-stack">
-            <p class="form-note">Local PWA alerts fire while the app is open or resumed (tapping opens the right screen). True closed-app Web Push needs a backend push server (VAPID), or install <code>cordova-plugin-local-notification</code> when building with Cordova Android.</p>
+            <p class="form-note">Local PWA alerts fire while the app is open or resumed (tapping opens the right screen). In the Android app, Capacitor (<code>@capacitor/local-notifications</code>) schedules OS-level alarms that fire even when closed. True closed-app Web Push in a browser requires a push server (VAPID).</p>
           </div>
         </div>
 
@@ -671,7 +671,7 @@
           </div>
         </div>
 
-        <p class="footer-note">Still v1.0 · No ads, no accounts, no tracking. Cordova-ready.<br>Informational only — consult a clinician if you have medical conditions.</p>
+        <p class="footer-note">Still v1.0 · No ads, no accounts, no tracking. Packaged with Capacitor.<br>Informational only — consult a clinician if you have medical conditions.</p>
       </section>
     </main>
 
@@ -1183,12 +1183,6 @@
     <button type="button" class="toast-action" id="toast-action" hidden></button>
   </div>
 
-  <!--
-    Cordova integration:
-    When packaging with Apache Cordova for Android, uncomment the line below
-    (or enable the prepare note in README.md). Left commented for zero 404s in PWA mode.
-    <script src="cordova.js"></script>
-  -->
   <script src="./js/protocols.js" defer></script>
   <script src="./js/storage.js" defer></script>
   <script src="./js/platform.js" defer></script>

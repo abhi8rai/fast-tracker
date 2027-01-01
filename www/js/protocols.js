@@ -1,6 +1,6 @@
 /**
  * Preset fasting protocols and educational fasting stage milestones.
- * Exposed on window.StillProtocols for classic script / Cordova WebView compatibility.
+ * Exposed on window.StillProtocols for classic script / Capacitor WebView compatibility.
  */
 (function (global) {
   'use strict';

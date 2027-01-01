@@ -2,7 +2,7 @@
  * StillAIScanner — Client-side image compression + AI calorie/protein analysis.
  * Supports Google Gemini Vision and OpenAI Vision (BYOK: key stored only in localStorage).
  * Includes automatic best-available model discovery via each provider's models endpoint.
- * Exposed on window.StillAIScanner for classic script / Cordova compatibility.
+ * Exposed on window.StillAIScanner for classic script / Capacitor WebView compatibility.
  */
 (function (global) {
   'use strict';

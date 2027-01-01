@@ -1,6 +1,6 @@
 # Still — Fasting & Meal Tracker
 
-A clean, minimal, ad-free Progressive Web App (PWA) for tracking intermittent fasting and daily meals. Built with zero external dependencies and structured to drop straight into **Apache Cordova** for Android packaging.
+A clean, minimal, ad-free Progressive Web App (PWA) for tracking intermittent fasting and daily meals. Built with zero external web dependencies and packaged for Android with **Capacitor**.
 
 ## Features
 
@@ -11,24 +11,25 @@ A clean, minimal, ad-free Progressive Web App (PWA) for tracking intermittent fa
 - **Local-only persistence & CSV export** — Everything stays in `localStorage`. Export **All data**, **Meals**, or **Fasts** to RFC 4180 CSV (UTF-8 BOM for Excel/Sheets) plus JSON backup/restore.
 - **Offline PWA** — Includes `manifest.webmanifest`, service worker (`sw.js`), and crisp PNG icons.
 - **Light & dark themes** — Follows system preference or toggles manually.
-- **Cordova-ready** — Web assets live in `www/`, use relative `./` paths, avoid ES module `file://` CORS issues, and isolate platform behavior inside `www/js/platform.js`.
+- **Capacitor-ready** — Web assets live in `www/`, use relative `./` paths, avoid ES module `file://` CORS issues, and isolate native platform behavior inside `www/js/platform.js`.
 
 ## Project Structure
 
 ```text
 fasting-tracker/
-├── config.xml                  # Cordova Android config template
+├── capacitor.config.json       # Capacitor Android config
 ├── package.json                # Convenience dev/build scripts
 ├── README.md
-└── www/                        # Ready-to-serve PWA & Cordova web root
+└── www/                        # Ready-to-serve PWA & Capacitor web root
     ├── index.html
     ├── styles.css
     ├── manifest.webmanifest
-    ├── sw.js                   # Offline SW (auto-skipped in Cordova/file://)
+    ├── sw.js                   # Offline SW (auto-skipped in Capacitor/file://)
     ├── js/
     │   ├── protocols.js        # Fasting presets & stage milestones
     │   ├── storage.js          # localStorage, date utils, CSV/JSON builders
-    │   ├── platform.js         # Web/PWA & Cordova bridge
+    │   ├── platform.js         # Web/PWA & Capacitor bridge
+    │   ├── ai-scanner.js       # Client-side AI meal photo scanner
     │   └── app.js              # UI state, timer, meals, history, settings
     └── icons/
         ├── icon.svg
@@ -49,7 +50,7 @@ python -m http.server 8080 --directory www
 
 Open `http://localhost:8080` in your browser. On mobile Chrome/Safari you can install it directly to your home screen ("Add to Home Screen" / "Install app").
 
-## Package as an Android App with Capacitor (Recommended)
+## Package as an Android App with Capacitor
 
 The repository is pre-configured with **Capacitor** (`capacitor.config.json`) and an `android/` project containing all 6 native plugins:
 
@@ -75,35 +76,3 @@ npx cap sync android
 
 ### Future Health Connect (Android) / Apple Health (iOS)
 `www/js/platform.js` already includes stub adapter methods (`isHealthAvailable`, `requestHealthPermission`, `readStepsForRange`). To add direct OS health sync later, install a Capacitor Health Connect / HealthKit plugin and wire those three functions — no UI rewrite needed.
-
-## Package as an Android App with Apache Cordova (Legacy Alternative)
-
-1. **Install prerequisites**: Node.js, Android Studio (SDK + build tools), Java JDK 17, and Cordova CLI:
-   ```bash
-   npm install -g cordova
-   ```
-2. **Uncomment `cordova.js`** in `www/index.html` (kept commented for zero 404 warnings in PWA mode):
-   ```html
-   <script src="cordova.js"></script>
-   ```
-3. **Add the Android platform and optional plugins**:
-   ```bash
-   cd fasting-tracker
-   cordova platform add android
-   cordova plugin add cordova-plugin-statusbar
-   # Optional — native CSV file saving & share sheet on Android:
-   cordova plugin add cordova-plugin-file
-   cordova plugin add cordova-plugin-x-socialsharing
-   ```
-4. **Build the APK**:
-   ```bash
-   cordova build android
-   ```
-   The debug APK is output to `platforms/android/app/build/outputs/apk/debug/app-debug.apk`.
-
-### Notes on Cordova Integration
-
-- `www/js/platform.js` automatically detects `window.cordova` / `file://` and skips Service Worker registration in WebViews.
-- Android hardware back button closes open modals first, returns to the Timer tab, then exits.
-- `exportTextFile()` uses standard browser downloads on Web/PWA and automatically switches to `cordova-plugin-file` (+ `cordova-plugin-x-socialsharing` if installed) in Cordova Android builds.
-- Status bar color updates dynamically when switching between light and dark themes (with `cordova-plugin-statusbar`).

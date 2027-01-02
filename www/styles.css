@@ -339,7 +339,19 @@ textarea:focus-visible {
   pointer-events: none;
 }
 
-/* Schedule banner below timer */
+/* Schedule & vacation banners below timer */
+.vacation-banner {
+  margin-top: 14px;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px dashed var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .schedule-banner {
   margin-top: 14px;
   padding: 13px 14px;

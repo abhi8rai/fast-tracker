@@ -49,6 +49,11 @@
         beforeEndMin: 0,    // 0, 15, 30, 60 (0 = only at end)
         sentKeys: []        // recent notification IDs to prevent duplicates
       },
+      vacation: {
+        enabled: false,
+        startedDateKey: null, // 'YYYY-MM-DD' when current vacation started
+        days: []              // sorted unique 'YYYY-MM-DD' date keys covered by vacation
+      },
       activeFast: null, // { id, startMs, targetHours, protocolId, protocolLabel }
       lastFastEndMs: null, // for showing current eating window timer
       fasts: [], // completed fasts: { id, startMs, endMs, targetHours, protocolId, protocolLabel, goalMet, notes }
@@ -197,6 +202,72 @@
     };
   }
 
+  function isValidDateKey(key) {
+    return typeof key === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(key);
+  }
+
+  function normalizeVacation(raw) {
+    var base = defaultState().vacation;
+    if (!raw || typeof raw !== 'object') return base;
+    var enabled = Boolean(raw.enabled);
+    var startedDateKey = isValidDateKey(raw.startedDateKey) ? raw.startedDateKey : null;
+    if (enabled && !startedDateKey) {
+      startedDateKey = toDateKey(Date.now());
+    }
+    var seen = {};
+    var days = [];
+    if (Array.isArray(raw.days)) {
+      for (var i = 0; i < raw.days.length; i++) {
+        var k = raw.days[i];
+        if (isValidDateKey(k) && !seen[k]) {
+          seen[k] = true;
+          days.push(k);
+        }
+      }
+    }
+    days.sort();
+    return {
+      enabled: enabled,
+      startedDateKey: enabled ? startedDateKey : null,
+      days: days
+    };
+  }
+
+  function expandDateRange(startKey, endKey) {
+    var result = [];
+    if (!isValidDateKey(startKey) || !isValidDateKey(endKey) || startKey > endKey) {
+      return result;
+    }
+    var cursor = startKey;
+    var guard = 0;
+    while (cursor <= endKey && guard < 3660) {
+      result.push(cursor);
+      cursor = shiftDateKey(cursor, 1);
+      guard++;
+    }
+    return result;
+  }
+
+  function getVacationDayMap(vacation, todayKey) {
+    var map = {};
+    if (!vacation || typeof vacation !== 'object') return map;
+    if (Array.isArray(vacation.days)) {
+      for (var i = 0; i < vacation.days.length; i++) {
+        if (isValidDateKey(vacation.days[i])) {
+          map[vacation.days[i]] = true;
+        }
+      }
+    }
+    if (vacation.enabled && isValidDateKey(vacation.startedDateKey)) {
+      var endKey = isValidDateKey(todayKey) ? todayKey : toDateKey(Date.now());
+      var activeRange = expandDateRange(vacation.startedDateKey, endKey);
+      for (var j = 0; j < activeRange.length; j++) {
+        map[activeRange[j]] = true;
+      }
+    }
+    return map;
+  }
+
   function sanitizeForBackup(state) {
     var copy = JSON.parse(JSON.stringify(state));
     if (copy.ai) {
@@ -218,6 +289,7 @@
         schedule: normalizeSchedule(parsed.schedule),
         ai: normalizeAI(parsed.ai),
         notifications: normalizeNotifications(parsed.notifications),
+        vacation: normalizeVacation(parsed.vacation),
         activeFast: parsed.activeFast && typeof parsed.activeFast.startMs === 'number' ? parsed.activeFast : null,
         lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
         fasts: Array.isArray(parsed.fasts) ? parsed.fasts : [],
@@ -538,6 +610,7 @@
       schedule: normalizeSchedule(parsed.schedule),
       ai: normalizeAI(parsed.ai),
       notifications: normalizeNotifications(parsed.notifications),
+      vacation: normalizeVacation(parsed.vacation),
       activeFast: parsed.activeFast && typeof parsed.activeFast.startMs === 'number' ? parsed.activeFast : null,
       lastFastEndMs: typeof parsed.lastFastEndMs === 'number' ? parsed.lastFastEndMs : null,
       fasts: Array.isArray(parsed.fasts) ? parsed.fasts.filter(function (f) {
@@ -652,6 +725,9 @@
     dateKeyTimeToMs: dateKeyTimeToMs,
     getNextScheduledStartMs: getNextScheduledStartMs,
     getDueScheduledFast: getDueScheduledFast,
+    normalizeVacation: normalizeVacation,
+    expandDateRange: expandDateRange,
+    getVacationDayMap: getVacationDayMap,
     sanitizeForBackup: sanitizeForBackup
   };
 })(window);

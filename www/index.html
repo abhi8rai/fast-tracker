@@ -110,6 +110,14 @@
           </svg>
         </button>
 
+        <div class="vacation-banner" id="vacation-banner" hidden>
+          <div class="schedule-banner-info">
+            <div class="schedule-banner-title">Vacation mode</div>
+            <div class="schedule-banner-sub" id="vacation-banner-sub">Streak paused · Auto-start paused</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="end-vacation-btn">End</button>
+        </div>
+
         <div class="schedule-banner" id="schedule-banner">
           <div class="schedule-banner-info">
             <div class="schedule-banner-title">Auto-start schedule</div>
@@ -139,7 +147,7 @@
         <div class="quick-stats">
           <div class="stat-card">
             <div class="stat-value" id="quick-streak">0</div>
-            <div class="stat-label">Day streak</div>
+            <div class="stat-label" id="quick-streak-label">Day streak</div>
           </div>
           <div class="stat-card">
             <div class="stat-value" id="quick-fasts">0</div>
@@ -314,6 +322,7 @@
               <span>😊 Goal achieved</span>
               <span>😕 Not achieved</span>
               <span>⏳ In progress</span>
+              <span>🏖️ Vacation</span>
             </div>
           </div>
 
@@ -372,6 +381,16 @@
 
         <h2 class="settings-group-title">Fasting</h2>
         <div class="settings-group">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Vacation mode</div>
+              <div class="setting-desc" id="setting-vacation-desc">Off — pause fasting &amp; protect your streak</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setting-vacation-enabled">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
           <div class="setting-row">
             <div>
               <div class="setting-label">Auto-start schedule</div>

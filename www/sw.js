@@ -1,5 +1,5 @@
 /* Still — Offline Service Worker (PWA only; skipped automatically in Capacitor/file://) */
-const CACHE_NAME = 'still-pwa-v17';
+const CACHE_NAME = 'still-pwa-v18';
 const APP_ASSETS = [
   './',
   './index.html',

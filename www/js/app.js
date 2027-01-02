@@ -44,6 +44,9 @@
     // Timer
     el.protocolSelect = document.getElementById('protocol-select');
     el.editCustomBtn = document.getElementById('edit-custom-btn');
+    el.vacationBanner = document.getElementById('vacation-banner');
+    el.vacationBannerSub = document.getElementById('vacation-banner-sub');
+    el.endVacationBtn = document.getElementById('end-vacation-btn');
     el.scheduleBannerSub = document.getElementById('schedule-banner-sub');
     el.openScheduleBtn = document.getElementById('open-schedule-btn');
     el.ringProgress = document.getElementById('ring-progress');
@@ -67,6 +70,7 @@
     el.stageNote = document.getElementById('stage-note');
     el.stageNoteText = document.getElementById('stage-note-text');
     el.quickStreak = document.getElementById('quick-streak');
+    el.quickStreakLabel = document.getElementById('quick-streak-label');
     el.quickFasts = document.getElementById('quick-fasts');
     el.quickMealsToday = document.getElementById('quick-meals-today');
     el.timerWaterValue = document.getElementById('timer-water-value');
@@ -123,6 +127,8 @@
     el.historyList = document.getElementById('history-list');
 
     // Settings
+    el.settingVacationEnabled = document.getElementById('setting-vacation-enabled');
+    el.settingVacationDesc = document.getElementById('setting-vacation-desc');
     el.settingScheduleDesc = document.getElementById('setting-schedule-desc');
     el.settingScheduleBtn = document.getElementById('setting-schedule-btn');
     el.settingCustomHours = document.getElementById('setting-custom-hours');
@@ -434,9 +440,99 @@
     return days.slice().sort().map(function (d) { return names[d]; }).join(', ');
   }
 
+  function isVacationActive() {
+    return Boolean(state.vacation && state.vacation.enabled);
+  }
+
+  function getVacationSummaryText() {
+    var vac = state.vacation || Storage.defaultState().vacation;
+    if (vac.enabled) {
+      var sinceLabel = vac.startedDateKey ? formatShortDate(vac.startedDateKey) : 'today';
+      var activeDays = Storage.expandDateRange(vac.startedDateKey || Storage.toDateKey(Date.now()), Storage.toDateKey(Date.now())).length;
+      var dayWord = activeDays === 1 ? '1 day' : activeDays + ' days';
+      return 'On since ' + sinceLabel + ' (' + dayWord + ') · Streak protected';
+    }
+    var savedCount = Array.isArray(vac.days) ? vac.days.length : 0;
+    if (savedCount > 0) {
+      return 'Off · ' + savedCount + ' vacation ' + (savedCount === 1 ? 'day' : 'days') + ' saved';
+    }
+    return 'Off — pause fasting & protect your streak';
+  }
+
+  function renderVacationStatus() {
+    var active = isVacationActive();
+    if (el.vacationBanner) el.vacationBanner.hidden = !active;
+    if (el.vacationBannerSub && active) {
+      var sinceLabel = state.vacation.startedDateKey ? formatShortDate(state.vacation.startedDateKey) : 'today';
+      el.vacationBannerSub.textContent =
+        'Streak paused since ' + sinceLabel +
+        (state.schedule && state.schedule.enabled ? ' · Auto-start paused' : '');
+    }
+    if (el.settingVacationEnabled) el.settingVacationEnabled.checked = active;
+    if (el.settingVacationDesc) el.settingVacationDesc.textContent = getVacationSummaryText();
+    if (el.quickStreakLabel) el.quickStreakLabel.textContent = active ? 'Streak paused' : 'Day streak';
+  }
+
+  function setVacationMode(enabled) {
+    if (!state.vacation) state.vacation = Storage.defaultState().vacation;
+    var todayKey = Storage.toDateKey(Date.now());
+    if (enabled) {
+      if (!state.vacation.enabled) {
+        state.vacation.enabled = true;
+        state.vacation.startedDateKey = todayKey;
+      }
+      persist();
+      lastTimerLayoutKey = '';
+      syncNativeAlarms();
+      renderVacationStatus();
+      renderScheduleStatus();
+      renderTimer();
+      renderHistory();
+      showToast(
+        state.activeFast
+          ? 'Vacation mode on — streak protected (active fast still running)'
+          : 'Vacation mode on — streak protected'
+      );
+    } else {
+      if (state.vacation.enabled) {
+        var startKey = state.vacation.startedDateKey;
+        if (startKey && startKey < todayKey) {
+          var yesterdayKey = Storage.shiftDateKey(todayKey, -1);
+          var range = Storage.expandDateRange(startKey, yesterdayKey);
+          var seen = {};
+          var merged = [];
+          var existing = Array.isArray(state.vacation.days) ? state.vacation.days : [];
+          existing.concat(range).forEach(function (k) {
+            if (k && !seen[k]) {
+              seen[k] = true;
+              merged.push(k);
+            }
+          });
+          merged.sort();
+          state.vacation.days = merged;
+        }
+        state.vacation.enabled = false;
+        state.vacation.startedDateKey = null;
+        if (state.schedule && state.schedule.enabled) {
+          state.schedule.armedAfterMs = Date.now();
+          state.schedule.lastTriggeredDateKey = null;
+        }
+      }
+      persist();
+      lastTimerLayoutKey = '';
+      syncNativeAlarms();
+      renderVacationStatus();
+      renderScheduleStatus();
+      renderTimer();
+      renderHistory();
+      showToast('Vacation mode off — welcome back!');
+    }
+  }
+
   function getScheduleSummaryText() {
     var sched = state.schedule;
     if (!sched || !sched.enabled) return 'Off — tap to schedule daily start';
+    if (isVacationActive()) return 'Paused during vacation mode';
     var daysText = formatScheduleDaysSummary(sched.days);
     var timeText = formatTimeDisplay(sched.startTimeHHMM);
     var nextMs = Storage.getNextScheduledStartMs(sched, Date.now());
@@ -461,6 +557,7 @@
   }
 
   function checkScheduledAutoStart() {
+    if (isVacationActive()) return false;
     var due = Storage.getDueScheduledFast(
       state.schedule,
       state.activeFast,
@@ -551,19 +648,30 @@
   // ---------- Streak & Stats ----------
   function computeStreak() {
     if (!state.fasts.length) return 0;
-    var days = {};
+    var goalDays = {};
+    var earliestGoalDay = null;
     for (var i = 0; i < state.fasts.length; i++) {
       var f = state.fasts[i];
       if (f.goalMet) {
-        days[Storage.toDateKey(f.endMs)] = true;
+        var startKey = Storage.toDateKey(f.startMs);
+        goalDays[startKey] = true;
+        if (!earliestGoalDay || startKey < earliestGoalDay) {
+          earliestGoalDay = startKey;
+        }
       }
     }
+    if (!earliestGoalDay) return 0;
     var today = Storage.toDateKey(Date.now());
-    var cursor = days[today] ? today : Storage.shiftDateKey(today, -1);
+    var vacDays = Storage.getVacationDayMap(state.vacation, today);
+    var cursor = (goalDays[today] || vacDays[today]) ? today : Storage.shiftDateKey(today, -1);
     var streak = 0;
-    while (days[cursor]) {
-      streak++;
+    var guard = 0;
+    while (cursor >= earliestGoalDay && (goalDays[cursor] || vacDays[cursor]) && guard < 3660) {
+      if (goalDays[cursor]) {
+        streak++;
+      }
       cursor = Storage.shiftDateKey(cursor, -1);
+      guard++;
     }
     return streak;
   }
@@ -577,6 +685,7 @@
     el.quickStreak.textContent = String(computeStreak());
     el.quickFasts.textContent = String(state.fasts.length);
     el.quickMealsToday.textContent = String(mealsToday);
+    renderVacationStatus();
   }
 
   // ---------- Timer View ----------
@@ -650,7 +759,7 @@
         escapeHtml(stageInfo.current.detail + stageNextText);
 
     } else if (state.lastFastEndMs) {
-      var hasSchedule = Boolean(state.schedule && state.schedule.enabled && state.schedule.days && state.schedule.days.length > 0);
+      var hasSchedule = Boolean(!isVacationActive() && state.schedule && state.schedule.enabled && state.schedule.days && state.schedule.days.length > 0);
       var scheduledStartMs = hasSchedule
         ? Storage.getNextScheduledStartMs(state.schedule, state.lastFastEndMs + 1000)
         : null;
@@ -1644,7 +1753,7 @@
   function renderHistory() {
     renderWeight();
     var fasts = state.fasts.slice().sort(function (a, b) {
-      return b.endMs - a.endMs;
+      return b.startMs - a.startMs;
     });
 
     el.histTotal.textContent = String(fasts.length);
@@ -1663,8 +1772,10 @@
       el.histLongest.textContent = '0h';
     }
 
-    // 7-day chart (hours of completed fasts by end date + live fast contribution today)
+    // 7-day chart (hours of completed fasts by start date + live fast on its start date)
     var todayKey = Storage.toDateKey(Date.now());
+    var vacDays = Storage.getVacationDayMap(state.vacation, todayKey);
+    var activeStartKey = state.activeFast ? Storage.toDateKey(state.activeFast.startMs) : null;
     var dayBuckets = [];
     var weekTotalHours = 0;
     var maxHours = 16;
@@ -1675,15 +1786,15 @@
       var hasGoalMet = false;
       var hasEndedEarly = false;
       for (var j = 0; j < fasts.length; j++) {
-        if (Storage.toDateKey(fasts[j].endMs) === key) {
+        if (Storage.toDateKey(fasts[j].startMs) === key) {
           hours += Math.max(0, (fasts[j].endMs - fasts[j].startMs) / 3600000);
           if (fasts[j].goalMet) hasGoalMet = true;
           else hasEndedEarly = true;
         }
       }
       var isToday = key === todayKey;
-      var isActiveToday = isToday && Boolean(state.activeFast);
-      if (isActiveToday) {
+      var isActiveDay = Boolean(activeStartKey && activeStartKey === key);
+      if (isActiveDay) {
         hours += Math.max(0, (Date.now() - state.activeFast.startMs) / 3600000);
       }
       if (hours > maxHours) maxHours = hours;
@@ -1699,10 +1810,14 @@
         mood = 'early';
         moodEmoji = '😕';
         moodLabel = 'Goal not achieved';
-      } else if (isActiveToday) {
+      } else if (isActiveDay) {
         mood = 'active';
         moodEmoji = '⏳';
         moodLabel = 'Fast in progress';
+      } else if (vacDays[key]) {
+        mood = 'vacation';
+        moodEmoji = '🏖️';
+        moodLabel = 'Vacation mode (streak protected)';
       }
       var label = Storage.parseDateKey(key).toLocaleDateString([], { weekday: 'narrow' });
       dayBuckets.push({
@@ -1952,7 +2067,7 @@
     }
 
     // 3. Scheduled fast start & eating-window-closing notifications
-    if (!state.activeFast && notif.notifyFastStart !== false && state.schedule && state.schedule.enabled) {
+    if (!state.activeFast && !isVacationActive() && notif.notifyFastStart !== false && state.schedule && state.schedule.enabled) {
       var startMs = Storage.getNextScheduledStartMs(state.schedule, Date.now() - 30 * 60000);
       if (startMs) {
         var dayKey = Storage.toDateKey(startMs);
@@ -2128,6 +2243,7 @@
   }
 
   function renderSettings() {
+    renderVacationStatus();
     renderScheduleStatus();
     renderAISettings();
     renderNotificationSettings();
@@ -2456,7 +2572,17 @@
     });
     el.editCustomBtn.addEventListener('click', openCustomProtocolModal);
 
-    // Schedule triggers
+    // Vacation & schedule triggers
+    if (el.endVacationBtn) {
+      el.endVacationBtn.addEventListener('click', function () {
+        setVacationMode(false);
+      });
+    }
+    if (el.settingVacationEnabled) {
+      el.settingVacationEnabled.addEventListener('change', function () {
+        setVacationMode(this.checked);
+      });
+    }
     el.openScheduleBtn.addEventListener('click', openScheduleModal);
     el.settingScheduleBtn.addEventListener('click', openScheduleModal);
 
